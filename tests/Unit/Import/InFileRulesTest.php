@@ -171,7 +171,7 @@ final class InFileRulesTest extends TestCase
             range(1, 7),
         ));
         self::assertSame(7, $index->totalRows());
-        self::assertSame(6, $index->validRows());
+        self::assertSame(3, $index->winners(), 'lines 1, 2 and 3; line 6 duplicates line 2');
     }
 
     public function testInvalidRowsStillProtectTheirKeyFromRemoval(): void

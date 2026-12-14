@@ -115,6 +115,27 @@ final class RemovalsTest extends IntegrationTestCase
         self::assertSame(1, $this->intScalar('SELECT count(*) FROM import_runs'));
     }
 
+    public function testFileWhoseOnlyValidRowsAreRoleConflictsIsRefused(): void
+    {
+        try {
+            $this->apply(CsvBuilder::csv([
+                ['email' => 'c@example.com', 'course_code' => 'MATH200', 'role' => 'teacher'],
+                ['email' => 'c@example.com', 'course_code' => 'MATH200', 'role' => 'student'],
+                ['email' => 'broken'],
+            ]));
+            self::fail('Apply should have been refused.');
+        } catch (NoValidRowsException $e) {
+            self::assertSame(
+                'Refusing to apply "test.csv": it has no valid rows that can be applied (invalid rows and rows'
+                . ' in a role conflict do not count). Applying it would delete every stored enrolment that'
+                . ' the file does not mention.',
+                $e->getMessage(),
+            );
+        }
+
+        self::assertSame(4, $this->intScalar('SELECT count(*) FROM enrolments'));
+    }
+
     public function testHeaderOnlyFileIsRefusedToo(): void
     {
         $this->expectException(NoValidRowsException::class);

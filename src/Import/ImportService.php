@@ -108,9 +108,13 @@ final class ImportService
         $validator = new RowValidator($startedAt, $this->maxFutureSkewSeconds);
         $file = CsvFile::open($path);
         $index = InFileIndex::build($file, $validator);
-        if ($index->validRows() === 0) {
+        // The file is the source of truth for removals, so a file without a single row that can be
+        // applied (a broken export) must not be allowed to delete everything else.
+        if ($index->winners() === 0) {
             throw new NoValidRowsException(sprintf(
-                'Refusing to apply "%s": it has no valid rows, and applying it would remove every stored enrolment.',
+                'Refusing to apply "%s": it has no valid rows that can be applied (invalid rows and rows in a'
+                . ' role conflict do not count). Applying it would delete every stored enrolment that the file'
+                . ' does not mention.',
                 $fileName,
             ));
         }

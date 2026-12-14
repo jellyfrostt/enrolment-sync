@@ -44,8 +44,6 @@ final class InFileIndex
     /** @var array<string, true> keys of rows that failed validation; they still protect from removal */
     private array $invalidRowKeys = [];
 
-    private int $validRows = 0;
-
     public static function build(CsvFile $file, RowValidator $validator): self
     {
         $index = new self();
@@ -59,7 +57,6 @@ final class InFileIndex
                 continue;
             }
 
-            $index->validRows++;
             $index->sourceUpdatedAt[] = $row->sourceUpdatedAt;
             $key = self::key($row->email, $row->courseCode);
             $first = $index->enrolments[$key] ?? null;
@@ -91,9 +88,13 @@ final class InFileIndex
         return count($this->sourceUpdatedAt);
     }
 
-    public function validRows(): int
+    /**
+     * Rows that reach rule 4 (valid, not in a role conflict, first of their email and course):
+     * the rows an apply would create, update, keep, or skip as older than the database.
+     */
+    public function winners(): int
     {
-        return $this->validRows;
+        return count($this->enrolments) - count($this->roleConflicts);
     }
 
     /**
