@@ -72,7 +72,9 @@ final class RowClassifier
 
         if ($writesEnrolment || $writesPerson) {
             $changes = [...$enrolmentChanges, ...($writesPerson ? $personChanges : [])];
-            if ($writesPerson && $personChanges === [] && $person !== null) {
+            // The person's watermark moving along with the enrolment's is bookkeeping, not news.
+            // Only list it when it is the sole reason for the update.
+            if ($writesPerson && !$writesEnrolment && $personChanges === [] && $person !== null) {
                 $changes[] = new Change(
                     'person_source_updated_at',
                     Timestamp::toIso($person->sourceUpdatedAt),

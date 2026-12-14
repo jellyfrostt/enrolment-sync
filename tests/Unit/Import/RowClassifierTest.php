@@ -145,6 +145,20 @@ final class RowClassifierTest extends TestCase
         self::assertSame($changedFields, self::fields($decision->changes));
     }
 
+    public function testPersonWatermarkMovingWithTheEnrolmentIsNotListedAsAChange(): void
+    {
+        $decision = (new RowClassifier())->classify(
+            self::row(['ts' => self::T3]),
+            true,
+            self::enrolment([]),
+            new StoredPerson('Ana', 'Smith', self::T2),
+        );
+
+        self::assertSame(Action::Update, $decision->action);
+        self::assertTrue($decision->writesPerson);
+        self::assertSame(['source_updated_at'], self::fields($decision->changes));
+    }
+
     public function testNewPersonGetsNamesOnCreate(): void
     {
         $decision = (new RowClassifier())->classify(self::row([]), true, null, null);
