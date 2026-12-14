@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace EnrolmentSync\Cli;
 
+use EnrolmentSync\Exception\SyncException;
 use EnrolmentSync\ServiceFactory;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Input\ArgvInput;
@@ -35,7 +36,7 @@ final class Console
         } catch (Throwable $error) {
             $code = ExitCode::for($error);
             $message = trim((string) preg_replace('/\s+/', ' ', $error->getMessage()));
-            if ($code === ExitCode::UNEXPECTED) {
+            if ($code === ExitCode::UNEXPECTED && !$error instanceof SyncException) {
                 $message = sprintf('unexpected %s: %s', $error::class, $message);
             }
             $output->getErrorOutput()->writeln('error: ' . $message, ConsoleOutput::OUTPUT_RAW);

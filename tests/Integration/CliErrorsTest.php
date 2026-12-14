@@ -76,14 +76,25 @@ final class CliErrorsTest extends IntegrationTestCase
         $this->assertFailure($result, 4, 'Cannot connect to the database');
     }
 
-    public function testMissingDatabaseSettingsExitWithFour(): void
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function badConfiguration(): iterable
     {
-        $result = self::runCli(
-            ['import', '--file', 'sample/enrolments_sample.csv', '--dry-run'],
-            ['DB_HOST' => '', 'DB_USER' => ''],
-        );
+        yield 'missing database settings' => [['DB_HOST' => '', 'DB_USER' => ''], 'set DB_HOST, DB_USER'];
+        yield 'MAX_FUTURE_SKEW not a number' => [['MAX_FUTURE_SKEW' => 'abc'], 'MAX_FUTURE_SKEW must be an integer'];
+        yield 'negative IMPORT_LOCK_TIMEOUT' => [['IMPORT_LOCK_TIMEOUT' => '-1'], 'IMPORT_LOCK_TIMEOUT must be'];
+    }
 
-        $this->assertFailure($result, 4, 'set DB_HOST, DB_USER');
+    /**
+     * @param array<string, string> $env
+     */
+    #[DataProvider('badConfiguration')]
+    public function testConfigurationErrorsExitWithTwo(array $env, string $message): void
+    {
+        $result = self::runCli(['import', '--file', 'sample/enrolments_sample.csv', '--dry-run'], $env);
+
+        $this->assertFailure($result, 2, $message);
     }
 
     public function testLockedImportExitsWithFive(): void
