@@ -18,6 +18,7 @@ use EnrolmentSync\Exception\NoValidRowsException;
 use EnrolmentSync\Exception\PreviewTokenException;
 use EnrolmentSync\Validation\RowValidator;
 use PDO;
+use PDOException;
 
 /**
  * The one entry point the CLI, HTTP API and MCP server use (ARCHITECTURE §1, §6).
@@ -30,7 +31,8 @@ final class ImportService
     /** Key of the transaction-level advisory lock that serialises applies. */
     public const int LOCK_KEY = 4_206_524_151;
 
-    private const int LOCK_RETRY_MICROSECONDS = 100_000;
+    /** SQLSTATE of a lock wait that ran into lock_timeout. */
+    private const string LOCK_NOT_AVAILABLE = '55P03';
 
     public function __construct(
         private readonly Database $database,
@@ -154,20 +156,36 @@ final class ImportService
         );
     }
 
+    /**
+     * Takes the transaction-level import lock, waiting at most lockTimeoutSeconds. Waiters queue
+     * in PostgreSQL, so they get the lock in arrival order.
+     */
     private function acquireLock(PDO $pdo): void
     {
-        $deadline = hrtime(true) + $this->lockTimeoutSeconds * 1_000_000_000;
-        $statement = $pdo->prepare('SELECT pg_try_advisory_xact_lock(?::bigint)::int');
-        while (true) {
+        // lock_timeout = 0 means "wait forever" in PostgreSQL, so a timeout of 0 tries once instead.
+        if ($this->lockTimeoutSeconds === 0) {
+            $statement = $pdo->prepare('SELECT pg_try_advisory_xact_lock(?::bigint)::int');
             $statement->execute([self::LOCK_KEY]);
-            if ((int) $statement->fetchColumn() === 1) {
-                return;
+            if ((int) $statement->fetchColumn() !== 1) {
+                throw self::busy();
             }
-            if (hrtime(true) >= $deadline) {
-                throw new ImportBusyException('Another import is running. Try again when it has finished.');
-            }
-            usleep(self::LOCK_RETRY_MICROSECONDS);
+
+            return;
         }
+
+        $pdo->exec(sprintf("SET LOCAL lock_timeout = '%ds'", $this->lockTimeoutSeconds));
+        try {
+            $pdo->prepare('SELECT pg_advisory_xact_lock(?::bigint)')->execute([self::LOCK_KEY]);
+        } catch (PDOException $e) {
+            throw $e->getCode() === self::LOCK_NOT_AVAILABLE ? self::busy() : $e;
+        }
+        // The timeout is only for the import lock, not for the locks the import itself takes.
+        $pdo->exec('SET LOCAL lock_timeout TO DEFAULT');
+    }
+
+    private static function busy(): ImportBusyException
+    {
+        return new ImportBusyException('Another import is running. Try again when it has finished.');
     }
 
     private function recordRun(
