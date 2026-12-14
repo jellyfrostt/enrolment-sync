@@ -81,7 +81,7 @@ Names belong to the person, not the enrolment. They come from the person's row w
 not in a role conflict, and first of their course. Skipped and conflicting rows never set a name,
 so with both user15 rows in conflict, neither name is stored.
 
-Each person has a separate watermark (`people.source_updated_at`), separate from each enrolment's,
+Each person has a watermark (`people.source_updated_at`) separate from each enrolment's,
 so an older row never overwrites newer names. If a row's enrolment data is newer but the stored
 names are newer still, the enrolment is updated, the names are kept, and the message says so. If
 only the names would go back in time, nothing of the row applies and it is `skip` /
