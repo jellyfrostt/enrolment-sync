@@ -9,14 +9,21 @@ use EnrolmentSync\Import\RowSink;
 
 /**
  * rejects.csv (ARCHITECTURE §8.1): every skip and conflict row with its original header and
- * values, then line, physical_line, action, reason and message.
+ * values, then _line, _physical_line, _action, _reason, _message and _extra_fields.
+ *
+ * The added columns start with "_" so they cannot clash with the file's own columns (a file may
+ * have a "message" column), and a fixed rejects.csv can be imported again: they are unknown
+ * columns there and ignored. _extra_fields keeps, as a JSON array, the values of a row that had
+ * more fields than the header, so no raw value is lost.
  *
  * UTF-8 with BOM so Excel detects the encoding, every field quoted, CRLF line endings, and
  * cells that a spreadsheet would run as a formula are prefixed with an apostrophe.
  */
 final class RejectsCsvWriter implements RowSink
 {
-    private const array EXTRA_COLUMNS = ['line', 'physical_line', 'action', 'reason', 'message'];
+    private const array EXTRA_COLUMNS = ['_line', '_physical_line', '_action', '_reason', '_message', '_extra_fields'];
+
+    private const int JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
     private bool $headerWritten = false;
 
@@ -36,7 +43,9 @@ final class RejectsCsvWriter implements RowSink
             return;
         }
         // Keep the original columns aligned with the header, whatever the row's field count was.
-        $values = array_slice(array_pad($row->rawValues, count($row->rawHeader), ''), 0, count($row->rawHeader));
+        $columns = count($row->rawHeader);
+        $values = array_slice(array_pad($row->rawValues, $columns, ''), 0, $columns);
+        $extra = array_slice($row->rawValues, $columns);
         $this->writeRecord([
             ...$values,
             (string) $row->line,
@@ -44,6 +53,7 @@ final class RejectsCsvWriter implements RowSink
             $row->action->value,
             $row->reason->value,
             (string) $row->message,
+            $extra === [] ? '' : json_encode($extra, self::JSON_FLAGS),
         ]);
     }
 
@@ -75,7 +85,7 @@ final class RejectsCsvWriter implements RowSink
 
     private static function cell(string $value): string
     {
-        if ($value !== '' && str_contains("=+-@\t\r", $value[0])) {
+        if ($value !== '' && str_contains("=+-@\t\r\n", $value[0])) {
             $value = "'" . $value;
         }
 

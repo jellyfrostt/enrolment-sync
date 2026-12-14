@@ -200,7 +200,7 @@ final class ImportApiTest extends HttpTestCase
         self::assertCount(5, $lines, 'header + 4 rejected rows');
         self::assertSame(
             '"email","first_name","last_name","course_code","role","starts_at","ends_at","status",'
-            . '"source_updated_at","notes","line","physical_line","action","reason","message"',
+            . '"source_updated_at","notes","_line","_physical_line","_action","_reason","_message","_extra_fields"',
             $lines[0],
         );
         self::assertStringStartsWith('"john@example.com@example.com","Mei","Doe","MATH200",', $lines[1]);

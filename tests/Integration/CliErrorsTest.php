@@ -110,7 +110,10 @@ final class CliErrorsTest extends IntegrationTestCase
         $lines = explode("\r\n", trim((string) file_get_contents($rejects)));
         self::assertCount(5, $lines);
         self::assertStringStartsWith("\xEF\xBB\xBF\"email\",\"first_name\"", $lines[0]);
-        self::assertStringEndsWith('"notes","line","physical_line","action","reason","message"', $lines[0]);
+        self::assertStringEndsWith(
+            '"notes","_line","_physical_line","_action","_reason","_message","_extra_fields"',
+            $lines[0],
+        );
         self::assertStringStartsWith('"john@example.com@example.com","Mei"', $lines[1]);
         self::assertStringContainsString('"5","6","skip","invalid_email"', $lines[1]);
     }

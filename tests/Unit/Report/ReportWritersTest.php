@@ -67,16 +67,20 @@ final class ReportWritersTest extends TestCase
         $writer->accept(self::row(2, Action::Skip, Reason::MissingField, 'first_name is empty', [], [
             '=1+1', '', 'say "hi"',
         ]));
-        $writer->accept(self::row(3, Action::Conflict, Reason::RoleConflictInFile, '-x', [], ['@SUM(A1)', "\tx"]));
-        $writer->accept(self::row(4, Action::Skip, Reason::MissingField, 'columns', [], ['a', 'b', 'c', 'extra']));
+        $formulas = ['@SUM(A1)', "\tx", "\ny"];
+        $writer->accept(self::row(3, Action::Conflict, Reason::RoleConflictInFile, '-x', [], $formulas));
+        $tooMany = ['a', 'b', 'c', 'extra', 'é/"'];
+        $writer->accept(self::row(4, Action::Skip, Reason::MissingField, 'columns', [], $tooMany));
         $writer->finish();
 
         self::assertSame(
             "\xEF\xBB\xBF"
-            . '"email","first_name","notes","line","physical_line","action","reason","message"' . "\r\n"
-            . '"\'=1+1","","say ""hi""","2","3","skip","missing_field","first_name is empty"' . "\r\n"
-            . '"\'@SUM(A1)","\'' . "\t" . 'x","","3","4","conflict","role_conflict_in_file","\'-x"' . "\r\n"
-            . '"a","b","c","4","5","skip","missing_field","columns"' . "\r\n",
+            . '"email","first_name","notes","_line","_physical_line","_action","_reason","_message","_extra_fields"'
+            . "\r\n"
+            . '"\'=1+1","","say ""hi""","2","3","skip","missing_field","first_name is empty",""' . "\r\n"
+            . '"\'@SUM(A1)","\'' . "\t" . 'x","\'' . "\n" . 'y",'
+            . '"3","4","conflict","role_conflict_in_file","\'-x",""' . "\r\n"
+            . '"a","b","c","4","5","skip","missing_field","columns","[""extra"",""é/\\""""]"' . "\r\n",
             self::contents($stream),
         );
     }
@@ -87,7 +91,7 @@ final class ReportWritersTest extends TestCase
         (new RejectsCsvWriter($stream))->finish();
 
         self::assertSame(
-            "\xEF\xBB\xBF" . '"line","physical_line","action","reason","message"' . "\r\n",
+            "\xEF\xBB\xBF" . '"_line","_physical_line","_action","_reason","_message","_extra_fields"' . "\r\n",
             self::contents($stream),
         );
     }
