@@ -122,8 +122,11 @@ final readonly class FileProbe
         if (is_dir($path)) {
             throw new FileException(sprintf('"%s" is a directory, not a file.', $path));
         }
-        if (!is_file($path)) {
+        if (!file_exists($path)) {
             throw new FileException(sprintf('File "%s" does not exist.', $path));
+        }
+        if (!is_file($path)) {
+            throw new FileException(sprintf('"%s" is not a regular file.', $path));
         }
         $handle = is_readable($path) ? @fopen($path, 'rb') : false;
         if ($handle === false) {

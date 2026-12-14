@@ -400,6 +400,14 @@ final class CsvFileTest extends TestCase
         CsvFile::open('/nonexistent/enrolments.csv');
     }
 
+    public function testADeviceIsNotARegularFile(): void
+    {
+        $this->expectException(FileException::class);
+        $this->expectExceptionMessage('"/dev/null" is not a regular file.');
+
+        CsvFile::open('/dev/null');
+    }
+
     public function testDirectoryIsAFileError(): void
     {
         $this->expectException(FileException::class);

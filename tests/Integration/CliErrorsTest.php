@@ -29,6 +29,7 @@ final class CliErrorsTest extends IntegrationTestCase
         ];
         yield 'nonexistent file' => [['import', '--file', '/nonexistent.csv', '--dry-run'], 3, 'does not exist'];
         yield 'directory' => [['import', '--file', '/tmp', '--dry-run'], 3, 'is a directory'];
+        yield 'device' => [['import', '--file', '/dev/null', '--dry-run'], 3, '"/dev/null" is not a regular file'];
     }
 
     /**
