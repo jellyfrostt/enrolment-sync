@@ -72,6 +72,7 @@ final readonly class ImportTools implements ToolSet
                 $summary->totalRows,
             ),
             self::countsLine($summary->counts),
+            ...self::windows1252Line($summary->windows1252Rows),
             sprintf('Enrolments the file would remove: %d.', $summary->removals),
             ...array_map(
                 static fn (Removal $removal): string
@@ -99,6 +100,7 @@ final readonly class ImportTools implements ToolSet
             'total_rows' => $summary->totalRows,
             'counts' => $summary->counts->toArray(),
             'removals' => $summary->removals,
+            'windows1252_rows' => $summary->windows1252Rows,
             'first_removals' => array_map(static fn (Removal $item): array => $item->toArray(), $sample->removals),
             'rows_needing_attention' => array_map(static fn (PlannedRow $row): array => $row->toArray(), $sample->rows),
             'token' => $token->value,
@@ -171,6 +173,21 @@ final readonly class ImportTools implements ToolSet
             'content' => [['type' => 'text', 'text' => $text]],
             'structuredContent' => $structured,
             'isError' => false,
+        ];
+    }
+
+    /**
+     * @return list<string> a warning when some rows were not valid UTF-8, else nothing
+     */
+    private static function windows1252Line(int $rows): array
+    {
+        if ($rows === 0) {
+            return [];
+        }
+
+        return [$rows === 1
+            ? 'Warning: 1 row was not valid UTF-8 and was read as Windows-1252; check its names.'
+            : sprintf('Warning: %d rows were not valid UTF-8 and were read as Windows-1252; check their names.', $rows),
         ];
     }
 

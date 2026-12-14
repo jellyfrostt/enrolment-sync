@@ -53,6 +53,10 @@ final class ImportToolSchemas
                     'total_rows' => ['type' => 'integer'],
                     'counts' => self::COUNTS,
                     'removals' => ['type' => 'integer', 'description' => 'Stored enrolments absent from the file.'],
+                    'windows1252_rows' => [
+                        'type' => 'integer',
+                        'description' => 'Rows that were not valid UTF-8 and were read as Windows-1252.',
+                    ],
                     'first_removals' => [
                         'type' => 'array',
                         'description' => 'The first 20 removals, by email and course.',
@@ -75,8 +79,8 @@ final class ImportToolSchemas
                     'token_expires_at' => ['type' => 'string', 'format' => 'date-time'],
                 ],
                 'required' => [
-                    'file_path', 'file_sha256', 'total_rows', 'counts', 'removals', 'first_removals',
-                    'rows_needing_attention', 'token', 'token_expires_at',
+                    'file_path', 'file_sha256', 'total_rows', 'counts', 'removals', 'windows1252_rows',
+                    'first_removals', 'rows_needing_attention', 'token', 'token_expires_at',
                 ],
             ],
             'annotations' => [

@@ -160,6 +160,7 @@ final readonly class ImportController
             'total_rows' => $summary->totalRows,
             'counts' => $summary->counts->toArray(),
             'removals' => $summary->removals,
+            'windows1252_rows' => $summary->windows1252Rows,
             'token' => $summary->token->value,
             'token_expires_at' => $summary->token->expiresAt->format(DATE_ATOM),
         ]);

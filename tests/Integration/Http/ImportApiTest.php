@@ -24,7 +24,7 @@ final class ImportApiTest extends HttpTestCase
         self::assertSame('/api/imports/' . $preview['id'], $response->headers['Location'] ?? null);
         self::assertSame([
             'id', 'file_name', 'file_sha256', 'created_at', 'total_rows', 'counts', 'removals',
-            'token', 'token_expires_at', 'status', 'result',
+            'windows1252_rows', 'token', 'token_expires_at', 'status', 'result',
         ], array_keys($preview));
         self::assertSame('enrolments_sample.csv', $preview['file_name']);
         self::assertSame(hash_file('sha256', self::SAMPLE), $preview['file_sha256']);
@@ -38,11 +38,25 @@ final class ImportApiTest extends HttpTestCase
             ],
         ], $preview['counts']);
         self::assertSame(0, $preview['removals']);
+        self::assertSame(0, $preview['windows1252_rows']);
         self::assertIsString($preview['token']);
         self::assertSame('2026-12-14T00:30:00+00:00', $preview['token_expires_at']);
         self::assertSame('previewed', $preview['status']);
         self::assertNull($preview['result']);
         self::assertSame([], $this->existingTables(), 'a preview writes nothing to the database');
+    }
+
+    public function testPreviewCountsRowsReadAsWindows1252(): void
+    {
+        $csv = CsvBuilder::csv([
+            ['email' => 'zoe@example.com', 'first_name' => 'Zoe'],
+            ['email' => 'mei@example.com', 'first_name' => 'Mei'],
+        ]);
+
+        $response = $this->upload(str_replace('Zoe', "Zo\xEB", $csv));
+
+        self::assertSame(201, $response->status, $response->body());
+        self::assertSame(1, self::json($response)['windows1252_rows']);
     }
 
     public function testGetReturnsTheSamePreview(): void

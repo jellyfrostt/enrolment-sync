@@ -82,6 +82,20 @@ final class McpImportTest extends IntegrationTestCase
         self::assertStringContainsString('first_name: Old -> New', self::toolText($preview));
     }
 
+    public function testPreviewSaysWhichRowsWereReadAsWindows1252(): void
+    {
+        $csv = CsvBuilder::csv([['email' => 'zoe@example.com', 'first_name' => 'Zoe']]);
+        $file = $this->temporaryFile(str_replace('Zoe', "Zo\xEB", $csv));
+
+        $preview = $this->call(dirname($file), 'preview_import', ['file_path' => basename($file)]);
+
+        self::assertSame(1, self::at($preview, 'result.structuredContent.windows1252_rows'));
+        self::assertStringContainsString(
+            '1 row was not valid UTF-8 and was read as Windows-1252',
+            self::toolText($preview),
+        );
+    }
+
     public function testApplyWithoutATokenIsRefusedAndWritesNothing(): void
     {
         $response = $this->call(self::REPOSITORY, 'apply_import', ['file_path' => self::SAMPLE]);
