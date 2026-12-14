@@ -12,8 +12,9 @@ use EnrolmentSync\Import\RemovalSink;
 use EnrolmentSync\Import\RowSink;
 
 /**
- * Keeps the first rows a reviewer should look at (updates, skips, conflicts) and the first
- * removals, and drops the rest, so a preview of any size fits in a tool result.
+ * Keeps the first rows a reviewer should look at (updates, skips, conflicts), the first
+ * removals and the line numbers of the first rows with a future source_updated_at, and drops
+ * the rest, so a preview of any size fits in a tool result.
  */
 final class PreviewSample implements RowSink, RemovalSink
 {
@@ -23,9 +24,13 @@ final class PreviewSample implements RowSink, RemovalSink
     /** @var list<Removal> */
     public array $removals = [];
 
+    /** @var list<int> lines of the first rows whose source_updated_at is beyond MAX_FUTURE_SKEW */
+    public array $futureTimestampLines = [];
+
     public function __construct(
         private readonly int $maxRows,
         private readonly int $maxRemovals,
+        private readonly int $maxFutureTimestampLines = 10,
     ) {
     }
 
@@ -35,7 +40,13 @@ final class PreviewSample implements RowSink, RemovalSink
             if (count($this->removals) < $this->maxRemovals) {
                 $this->removals[] = $item;
             }
-        } elseif (self::needsReview($item->action) && count($this->rows) < $this->maxRows) {
+
+            return;
+        }
+        if ($item->futureSourceUpdatedAt && count($this->futureTimestampLines) < $this->maxFutureTimestampLines) {
+            $this->futureTimestampLines[] = $item->line;
+        }
+        if (self::needsReview($item->action) && count($this->rows) < $this->maxRows) {
             $this->rows[] = $item;
         }
     }

@@ -97,6 +97,25 @@ final class McpImportTest extends IntegrationTestCase
         );
     }
 
+    public function testPreviewWarnsAboutRowsWithAFutureSourceUpdatedAt(): void
+    {
+        $file = $this->temporaryFile(CsvBuilder::csv([
+            ['email' => 'today@example.com'],
+            ['email' => 'zoe@example.com', 'source_updated_at' => '2027-03-01T08:00:00'],
+        ]));
+
+        $preview = $this->call(dirname($file), 'preview_import', ['file_path' => basename($file)]);
+
+        self::assertSame(1, self::at($preview, 'result.structuredContent.future_timestamp_rows'));
+        self::assertSame(2, self::at($preview, 'result.structuredContent.counts.actions.create'));
+        self::assertStringContainsString(
+            "\nWarning: 1 row has a source_updated_at further in the future than MAX_FUTURE_SKEW (it is"
+            . " classified as usual, but later corrections with earlier timestamps would be skipped as"
+            . " stale_source): line 2.\n",
+            self::toolText($preview),
+        );
+    }
+
     public function testPreviewSaysWhenApplyImportWillRefuseTheFile(): void
     {
         $this->apply(CsvBuilder::csv([['email' => 'stored@example.com']]));

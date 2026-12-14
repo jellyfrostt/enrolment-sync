@@ -58,6 +58,11 @@ final class ImportToolSchemas
                         'type' => 'integer',
                         'description' => 'Rows that were not valid UTF-8 and were read as Windows-1252.',
                     ],
+                    'future_timestamp_rows' => [
+                        'type' => 'integer',
+                        'description' => 'Rows whose source_updated_at is further in the future than MAX_FUTURE_SKEW.'
+                            . ' They are classified as usual; their messages carry a warning.',
+                    ],
                     'apply_refusal' => [
                         'type' => ['object', 'null'],
                         'description' => 'null if apply_import can apply this file; otherwise the error it will'
@@ -91,7 +96,8 @@ final class ImportToolSchemas
                 ],
                 'required' => [
                     'file_path', 'file_sha256', 'total_rows', 'counts', 'removals', 'windows1252_rows',
-                    'apply_refusal', 'first_removals', 'rows_needing_attention', 'token', 'token_expires_at',
+                    'future_timestamp_rows', 'apply_refusal', 'first_removals', 'rows_needing_attention', 'token',
+                    'token_expires_at',
                 ],
             ],
             'annotations' => [

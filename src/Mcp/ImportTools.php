@@ -77,6 +77,7 @@ final readonly class ImportTools implements ToolSet
             ]),
             self::countsLine($summary->counts),
             ...self::windows1252Line($summary->windows1252Rows),
+            ...self::futureTimestampLine($summary->futureTimestampRows, $sample->futureTimestampLines),
             $refusal === null
                 ? sprintf('Enrolments the file would remove: %d.', $summary->removals)
                 : sprintf(
@@ -113,6 +114,7 @@ final readonly class ImportTools implements ToolSet
             'counts' => $summary->counts->toArray(),
             'removals' => $summary->removals,
             'windows1252_rows' => $summary->windows1252Rows,
+            'future_timestamp_rows' => $summary->futureTimestampRows,
             'apply_refusal' => $summary->applyRefusalArray(),
             'first_removals' => array_map(static fn (Removal $item): array => $item->toArray(), $sample->removals),
             'rows_needing_attention' => array_map(static fn (PlannedRow $row): array => $row->toArray(), $sample->rows),
@@ -202,6 +204,28 @@ final readonly class ImportTools implements ToolSet
             ? 'Warning: 1 row was not valid UTF-8 and was read as Windows-1252; check its names.'
             : sprintf('Warning: %d rows were not valid UTF-8 and were read as Windows-1252; check their names.', $rows),
         ];
+    }
+
+    /**
+     * @param list<int> $lines the first of those rows
+     * @return list<string> a warning when some rows have a source_updated_at far in the future, else nothing
+     */
+    private static function futureTimestampLine(int $rows, array $lines): array
+    {
+        if ($rows === 0) {
+            return [];
+        }
+
+        return [sprintf(
+            'Warning: %d %s a source_updated_at further in the future than MAX_FUTURE_SKEW (%s classified as'
+            . ' usual, but later corrections with earlier timestamps would be skipped as stale_source): %s %s%s.',
+            $rows,
+            $rows === 1 ? 'row has' : 'rows have',
+            $rows === 1 ? 'it is' : 'they are',
+            $rows === 1 ? 'line' : 'lines',
+            implode(', ', $lines),
+            $rows > count($lines) ? ', …' : '',
+        )];
     }
 
     private static function countsLine(Counts $counts): string
