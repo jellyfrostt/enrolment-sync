@@ -1,0 +1,176 @@
+<?php
+
+declare(strict_types=1);
+
+namespace EnrolmentSync\Tests\Unit\Report;
+
+use EnrolmentSync\Domain\Action;
+use EnrolmentSync\Domain\Reason;
+use EnrolmentSync\Import\Change;
+use EnrolmentSync\Import\Counts;
+use EnrolmentSync\Import\PlannedRow;
+use EnrolmentSync\Import\Removal;
+use EnrolmentSync\Report\JsonRowsWriter;
+use EnrolmentSync\Report\NdjsonRowWriter;
+use EnrolmentSync\Report\RejectsCsvWriter;
+use EnrolmentSync\Report\TextReportWriter;
+use PHPUnit\Framework\TestCase;
+
+final class ReportWritersTest extends TestCase
+{
+    private const array HEADER = ['email', 'first_name', 'notes'];
+
+    public function testJsonHasTheExactShape(): void
+    {
+        $stream = self::stream();
+        $writer = new JsonRowsWriter($stream);
+        $writer->accept(self::row(1, Action::Create, Reason::Ok));
+        $writer->accept(self::row(2, Action::Skip, Reason::InvalidEmail, 'email "x" is bad'));
+        $writer->finish();
+
+        self::assertSame(
+            '{"rows":[{"line":1,"action":"create","reason":"ok"},{"line":2,"action":"skip","reason":"invalid_email"}]}'
+            . "\n",
+            self::contents($stream),
+        );
+    }
+
+    public function testJsonWithoutRows(): void
+    {
+        $stream = self::stream();
+        (new JsonRowsWriter($stream))->finish();
+
+        self::assertSame("{\"rows\":[]}\n", self::contents($stream));
+    }
+
+    public function testNdjsonWritesPreviewRowsAndRemovals(): void
+    {
+        $stream = self::stream();
+        $writer = new NdjsonRowWriter($stream);
+        $writer->accept(self::row(3, Action::Update, Reason::Ok, null, [new Change('status', 'active', 'suspended')]));
+        $writer->accept(new Removal('zoë@example.com', 'CS101', 'student'));
+
+        self::assertSame(
+            '{"line":3,"physical_line":4,"action":"update","reason":"ok","message":null,"email":"a@example.com",'
+            . '"course_code":"CS101","role":"student","changes":[{"field":"status","from":"active","to":"suspended"}]}'
+            . "\n"
+            . '{"email":"zoë@example.com","course_code":"CS101","role":"student"}' . "\n",
+            self::contents($stream),
+        );
+    }
+
+    public function testRejectsCsvHasBomQuotesEveryFieldAndEscapesFormulas(): void
+    {
+        $stream = self::stream();
+        $writer = new RejectsCsvWriter($stream);
+        $writer->accept(self::row(1, Action::Create, Reason::Ok));
+        $writer->accept(self::row(2, Action::Skip, Reason::MissingField, 'first_name is empty', [], [
+            '=1+1', '', 'say "hi"',
+        ]));
+        $writer->accept(self::row(3, Action::Conflict, Reason::RoleConflictInFile, '-x', [], ['@SUM(A1)', "\tx"]));
+        $writer->accept(self::row(4, Action::Skip, Reason::MissingField, 'columns', [], ['a', 'b', 'c', 'extra']));
+        $writer->finish();
+
+        self::assertSame(
+            "\xEF\xBB\xBF"
+            . '"email","first_name","notes","line","physical_line","action","reason","message"' . "\r\n"
+            . '"\'=1+1","","say ""hi""","2","3","skip","missing_field","first_name is empty"' . "\r\n"
+            . '"\'@SUM(A1)","\'' . "\t" . 'x","","3","4","conflict","role_conflict_in_file","\'-x"' . "\r\n"
+            . '"a","b","c","4","5","skip","missing_field","columns"' . "\r\n",
+            self::contents($stream),
+        );
+    }
+
+    public function testRejectsCsvWithoutRowsStillHasAHeader(): void
+    {
+        $stream = self::stream();
+        (new RejectsCsvWriter($stream))->finish();
+
+        self::assertSame(
+            "\xEF\xBB\xBF" . '"line","physical_line","action","reason","message"' . "\r\n",
+            self::contents($stream),
+        );
+    }
+
+    public function testTextReportPutsTheSummaryFirst(): void
+    {
+        $counts = new Counts();
+        $stream = self::stream();
+        $writer = new TextReportWriter($stream);
+        foreach (
+            [
+                self::row(1, Action::Create, Reason::Ok),
+                self::row(2, Action::Update, Reason::Ok, null, [new Change('status', 'active', 'suspended')]),
+                self::row(3, Action::Skip, Reason::BadDate, 'starts_at "x" is not an ISO-8601 date-time'),
+                self::row(4, Action::Unchanged, Reason::Ok),
+            ] as $row
+        ) {
+            $counts->add($row->action, $row->reason);
+            $writer->accept($row);
+        }
+        $writer->accept(new Removal('old@example.com', 'BIO150', 'teacher'));
+        $writer->finish('Dry run of x.csv', $counts, 1);
+
+        self::assertSame(
+            "Dry run of x.csv\n"
+            . "Rows: 4\n"
+            . "Actions: create 1, update 1, unchanged 1, skip 1\n"
+            . "Reasons: ok 3, bad_date 1\n"
+            . "Removals: 1\n"
+            . "\nRows to review (update, skip, conflict):\n"
+            . "  line 2 (file line 3): update ok: status: active -> suspended\n"
+            . "  line 3 (file line 4): skip bad_date: starts_at \"x\" is not an ISO-8601 date-time\n"
+            . "\nRemovals (stored enrolments not in the file):\n"
+            . "  old@example.com  BIO150  (teacher)\n",
+            self::contents($stream),
+        );
+    }
+
+    /**
+     * @param list<Change> $changes
+     * @param list<string> $values
+     */
+    private static function row(
+        int $line,
+        Action $action,
+        Reason $reason,
+        ?string $message = null,
+        array $changes = [],
+        array $values = ['a@example.com', 'Ana', ''],
+    ): PlannedRow {
+        return new PlannedRow(
+            $line,
+            $line + 1,
+            $action,
+            $reason,
+            $message,
+            'a@example.com',
+            'CS101',
+            'student',
+            $changes,
+            self::HEADER,
+            $values,
+        );
+    }
+
+    /**
+     * @return resource
+     */
+    private static function stream()
+    {
+        $stream = fopen('php://memory', 'w+b');
+        self::assertIsResource($stream);
+
+        return $stream;
+    }
+
+    /**
+     * @param resource $stream
+     */
+    private static function contents($stream): string
+    {
+        rewind($stream);
+
+        return (string) stream_get_contents($stream);
+    }
+}
