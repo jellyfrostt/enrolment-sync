@@ -11,8 +11,11 @@ final class PersonName
 {
     public const int MAX_LENGTH = 100;
 
-    /** Values exporters write for "no value"; they contain letters but are not names. */
-    private const array PLACEHOLDERS = ['n/a', '#n/a', 'null'];
+    /**
+     * Values exporters write for "no value"; they contain letters but are not names.
+     * "Null" is deliberately absent: it is a real surname (DECISIONS §3.8).
+     */
+    private const array PLACEHOLDERS = ['n/a', '#n/a'];
 
     /**
      * Trim, NFC, single spaces, no control characters; names typed ALL UPPER or all lower

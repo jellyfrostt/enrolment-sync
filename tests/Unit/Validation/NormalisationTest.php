@@ -98,6 +98,7 @@ final class NormalisationTest extends TestCase
         yield 'unicode upper' => ['ÉMILIE', 'Émilie'];
         yield 'macron lower' => ['māori', 'Māori'];
         yield 'no case letters unchanged' => ['李', '李'];
+        yield 'Null is a real surname' => ['Null', 'Null'];
         yield 'NFC' => ["Zoe\u{0308}", "Zo\u{00EB}"];
     }
 
@@ -121,7 +122,7 @@ final class NormalisationTest extends TestCase
         yield 'dots' => ['...', 'no letters or digits'];
         yield 'slash' => ['/', 'no letters or digits'];
         yield 'N/A placeholder' => ['N/A', 'placeholder'];
-        yield 'null placeholder' => ['NULL', 'placeholder'];
+        yield 'Excel #N/A' => ['#N/A', 'placeholder'];
         yield 'too long' => [str_repeat('a', 101), 'longer than 100'];
     }
 
