@@ -12,10 +12,13 @@ use EnrolmentSync\Exception\InvalidPreviewTokenException;
 use EnrolmentSync\Exception\OutdatedPreviewException;
 
 /**
- * Signed proof that someone previewed this exact file against this exact database state
- * (ARCHITECTURE §6.1):
+ * Signed proof that someone previewed this exact file against this exact database state,
+ * through this interface (ARCHITECTURE §6.1):
  *
- *     base64url(json{sha256, revision, exp}) . "." . base64url(HMAC-SHA256(secret, payload))
+ *     base64url(json{sha256, revision, exp, aud}) . "." . base64url(HMAC-SHA256(secret, payload))
+ *
+ * aud is the Origin that issued the token: an HTTP API preview cannot be applied through the MCP
+ * server or the other way round, since each must show its own preview first.
  */
 final class PreviewTokens
 {
@@ -27,7 +30,7 @@ final class PreviewTokens
     }
 
     /** Null when no APP_SECRET is configured (the CLI does not need tokens). */
-    public function issue(string $sha256, int $revision): ?PreviewToken
+    public function issue(string $sha256, int $revision, Origin $audience): ?PreviewToken
     {
         if ($this->secret === null) {
             return null;
@@ -37,17 +40,19 @@ final class PreviewTokens
             'sha256' => $sha256,
             'revision' => $revision,
             'exp' => $expiresAt->getTimestamp(),
+            'aud' => $audience->value,
         ]));
 
         return new PreviewToken($payload . '.' . $this->sign($payload), $expiresAt);
     }
 
     /**
-     * @throws InvalidPreviewTokenException when the token was not issued by us or is malformed
+     * @throws InvalidPreviewTokenException when the token was not issued by us, or not for this
+     *     interface, or is malformed
      * @throws ExpiredPreviewException when its expiry has passed
      * @throws OutdatedPreviewException when the file or the database changed since the preview
      */
-    public function verify(string $token, string $sha256, int $revision): void
+    public function verify(string $token, string $sha256, int $revision, Origin $audience): void
     {
         $secret = $this->secret
             ?? throw new ConfigurationException('APP_SECRET is not set, so preview tokens cannot be checked.');
@@ -59,8 +64,18 @@ final class PreviewTokens
         if (
             !is_array($claims) || !is_string($claims['sha256'] ?? null)
             || !is_int($claims['revision'] ?? null) || !is_int($claims['exp'] ?? null)
+            || !is_string($claims['aud'] ?? null)
         ) {
             throw new InvalidPreviewTokenException('The preview token is not valid. Preview the file again.');
+        }
+        if ($claims['aud'] !== $audience->value) {
+            $issuer = Origin::tryFrom($claims['aud']);
+            throw new InvalidPreviewTokenException(sprintf(
+                'This preview token was issued by %1$s, not by %2$s. Preview the file with %2$s and apply with'
+                . ' the token it returns.',
+                $issuer === null ? 'another interface' : $issuer->previewer(),
+                $audience->previewer(),
+            ));
         }
 
         if ($claims['exp'] < $this->clock->now()->getTimestamp()) {
@@ -73,7 +88,6 @@ final class PreviewTokens
             throw new OutdatedPreviewException('The database has changed since the preview. Preview the file again.');
         }
     }
-
 
     private function sign(string $payload): string
     {

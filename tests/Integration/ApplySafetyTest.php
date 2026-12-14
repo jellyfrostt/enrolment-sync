@@ -29,7 +29,7 @@ final class ApplySafetyTest extends IntegrationTestCase
     {
         $file = $this->temporaryFile(CsvBuilder::csv([[]]));
 
-        $summary = $this->service()->preview($file, 'x.csv', new CollectingSink());
+        $summary = $this->service()->preview($file, 'x.csv', Origin::Api, new CollectingSink());
 
         self::assertSame(0, $summary->revision);
         self::assertNotNull($summary->token);
@@ -41,7 +41,7 @@ final class ApplySafetyTest extends IntegrationTestCase
     public function testApplyWithThePreviewTokenCreatesTheSchemaAndApplies(): void
     {
         $file = $this->temporaryFile(CsvBuilder::csv([[]]));
-        $token = $this->service()->preview($file, 'x.csv', new CollectingSink())->token;
+        $token = $this->service()->preview($file, 'x.csv', Origin::Api, new CollectingSink())->token;
         self::assertNotNull($token);
 
         $result = $this->service()->apply($file, 'x.csv', Origin::Api, $token->value, new CollectingSink());
@@ -54,7 +54,7 @@ final class ApplySafetyTest extends IntegrationTestCase
     public function testTokenIsRefusedOnceTheDatabaseHasChanged(): void
     {
         $file = $this->temporaryFile(CsvBuilder::csv([[]]));
-        $token = $this->service()->preview($file, 'x.csv', new CollectingSink())->token;
+        $token = $this->service()->preview($file, 'x.csv', Origin::Api, new CollectingSink())->token;
         self::assertNotNull($token);
         $this->apply(CsvBuilder::csv([['email' => 'someone@example.com']]));
 
@@ -66,7 +66,7 @@ final class ApplySafetyTest extends IntegrationTestCase
     public function testTokenForAnotherFileIsRefused(): void
     {
         $file = $this->temporaryFile(CsvBuilder::csv([[]]));
-        $token = $this->service()->preview($file, 'x.csv', new CollectingSink())->token;
+        $token = $this->service()->preview($file, 'x.csv', Origin::Mcp, new CollectingSink())->token;
         self::assertNotNull($token);
         $other = $this->temporaryFile(CsvBuilder::csv([['email' => 'other@example.com']]));
 
@@ -78,7 +78,7 @@ final class ApplySafetyTest extends IntegrationTestCase
     public function testExpiredAndForgedTokensAreRefused(): void
     {
         $file = $this->temporaryFile(CsvBuilder::csv([[]]));
-        $token = $this->service()->preview($file, 'x.csv', new CollectingSink())->token;
+        $token = $this->service()->preview($file, 'x.csv', Origin::Api, new CollectingSink())->token;
         self::assertNotNull($token);
 
         try {

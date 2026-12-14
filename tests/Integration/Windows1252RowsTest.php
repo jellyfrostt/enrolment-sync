@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace EnrolmentSync\Tests\Integration;
 
+use EnrolmentSync\Import\Origin;
 use EnrolmentSync\Tests\Support\CollectingSink;
 use EnrolmentSync\Tests\Support\CsvBuilder;
 use EnrolmentSync\Tests\Support\IntegrationTestCase;
@@ -23,7 +24,7 @@ final class Windows1252RowsTest extends IntegrationTestCase
         ]);
         $sink = new CollectingSink();
 
-        $summary = $this->service()->preview($this->temporaryFile($csv), 'mixed.csv', $sink, $sink);
+        $summary = $this->service()->preview($this->temporaryFile($csv), 'mixed.csv', Origin::Cli, $sink, $sink);
 
         self::assertSame(1, $summary->windows1252Rows);
         self::assertSame([false, true, false], array_map(

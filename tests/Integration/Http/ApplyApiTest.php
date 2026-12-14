@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace EnrolmentSync\Tests\Integration\Http;
 
 use EnrolmentSync\Import\ImportService;
+use EnrolmentSync\Mcp\FileRoot;
+use EnrolmentSync\Mcp\ImportTools;
 use EnrolmentSync\Tests\Support\CsvBuilder;
 
 /**
@@ -79,6 +81,47 @@ final class ApplyApiTest extends HttpTestCase
         self::assertError(400, 'invalid_request', $this->post("/api/imports/$id/apply", '["token"]'));
     }
 
+    public function testATokenFromTheMcpPreviewIsRefused(): void
+    {
+        $this->env = ['APP_SECRET' => 'test-secret'];
+        $preview = $this->uploadSample();
+        $mcpPreview = $this->mcpTools()->call('preview_import', ['file_path' => basename(self::SAMPLE)]);
+        self::assertIsArray($mcpPreview['structuredContent'] ?? null);
+        $mcpToken = $mcpPreview['structuredContent']['token'] ?? null;
+        self::assertIsString($mcpToken);
+
+        $response = $this->applyPreview($preview, $mcpToken);
+
+        self::assertError(422, 'invalid_token', $response);
+        self::assertSame(
+            'This preview token was issued by the MCP tool preview_import, not by the HTTP API.'
+            . ' Preview the file with the HTTP API and apply with the token it returns.',
+            self::errorMessage($response),
+        );
+        self::assertSame([], $this->existingTables());
+    }
+
+    public function testATokenFromTheHttpPreviewIsRefusedByTheMcpApply(): void
+    {
+        $this->env = ['APP_SECRET' => 'test-secret'];
+        $preview = $this->uploadSample();
+
+        $result = $this->mcpTools()->call('apply_import', [
+            'file_path' => basename(self::SAMPLE),
+            'token' => $preview['token'],
+        ]);
+
+        self::assertTrue($result['isError'] ?? null);
+        self::assertIsArray($result['content'] ?? null);
+        self::assertIsArray($result['content'][0] ?? null);
+        self::assertSame(
+            'invalid_token: This preview token was issued by the HTTP API, not by the MCP tool preview_import.'
+            . ' Preview the file with the MCP tool preview_import and apply with the token it returns.',
+            $result['content'][0]['text'] ?? null,
+        );
+        self::assertSame([], $this->existingTables());
+    }
+
     public function testAPreviewIsOutdatedOnceAnotherApplyChangedTheDatabase(): void
     {
         $a = $this->uploadSample();
@@ -133,5 +176,13 @@ final class ApplyApiTest extends HttpTestCase
             ['create' => 0, 'update' => 0, 'unchanged' => 32, 'skip' => 2, 'conflict' => 2],
             $again['counts']['actions'],
         );
+    }
+
+    /** The MCP tools over the sample's directory, sharing the HTTP API's APP_SECRET. */
+    private function mcpTools(): ImportTools
+    {
+        self::assertSame('test-secret', $this->env['APP_SECRET'] ?? null, 'both sides must sign alike');
+
+        return new ImportTools($this->service(), FileRoot::at(dirname(self::SAMPLE)));
     }
 }

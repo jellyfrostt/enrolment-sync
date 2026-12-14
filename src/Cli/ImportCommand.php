@@ -84,7 +84,7 @@ final class ImportCommand extends Command
         try {
             $service = ($this->services)()->importService();
             if ($dryRun) {
-                $summary = $service->preview($file, $file, $sink, $sink);
+                $summary = $service->preview($file, $file, Origin::Cli, $sink, $sink);
                 [$counts, $removals] = [$summary->counts, $summary->removals];
             } else {
                 $result = $service->apply($file, $file, Origin::Cli, null, $sink, $sink);

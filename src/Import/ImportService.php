@@ -49,13 +49,15 @@ final class ImportService
 
     /**
      * Classifies the file against the database without writing anything (no tables, no log rows).
-     * A database without the schema counts as empty.
+     * A database without the schema counts as empty. The token is issued for $origin: only an
+     * apply from the same interface accepts it.
      *
      * @throws FileException|CsvFormatException|DatabaseException
      */
     public function preview(
         string $path,
         string $fileName,
+        Origin $origin,
         RowSink $sink,
         ?RemovalSink $removals = null,
     ): PreviewSummary {
@@ -69,6 +71,7 @@ final class ImportService
             $index,
             $validator,
             $fileName,
+            $origin,
             $sink,
             $removals,
         ): PreviewSummary {
@@ -85,7 +88,7 @@ final class ImportService
                 $counts,
                 $removalCount,
                 $revision,
-                $this->tokens->issue($file->sha256(), $revision),
+                $this->tokens->issue($file->sha256(), $revision, $origin),
             );
         });
     }
@@ -93,7 +96,7 @@ final class ImportService
     /**
      * Makes the database match the file, in one transaction under the import lock.
      * The plan is recomputed inside the lock; a token, when given, must match the file and
-     * the database revision it was issued for. Creates the schema if it does not exist.
+     * the database revision it was issued for, and have been issued by a preview from $origin. Creates the schema if it does not exist.
      *
      * @throws FileException|CsvFormatException|NoValidRowsException|DatabaseException
      * @throws ImportBusyException|PreviewTokenException|ConfigurationException
@@ -137,7 +140,7 @@ final class ImportService
                 $this->schema->create($pdo);
                 $state = new PostgresStoredState($pdo);
                 if ($token !== null) {
-                    $this->tokens->verify($token, $file->sha256(), $state->revision());
+                    $this->tokens->verify($token, $file->sha256(), $state->revision(), $origin);
                 }
 
                 // Plan everything first, then write: every decision is made against committed

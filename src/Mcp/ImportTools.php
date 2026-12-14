@@ -60,7 +60,7 @@ final readonly class ImportTools implements ToolSet
         $path = $this->root->resolve((string) $arguments['file_path']);
         $name = $this->root->relative($path);
         $sample = new PreviewSample(self::MAX_ATTENTION_ROWS, self::MAX_REMOVALS_SHOWN);
-        $summary = $this->service->preview($path, $name, $sample, $sample);
+        $summary = $this->service->preview($path, $name, Origin::Mcp, $sample, $sample);
         $token = $summary->token
             ?? throw new ConfigurationException('APP_SECRET is not set, so no preview token can be issued.');
 

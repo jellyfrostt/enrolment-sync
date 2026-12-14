@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace EnrolmentSync\Tests\Integration;
 
+use EnrolmentSync\Import\Origin;
 use EnrolmentSync\Report\RejectsCsvWriter;
 use EnrolmentSync\Tests\Support\CollectingSink;
 use EnrolmentSync\Tests\Support\IntegrationTestCase;
@@ -44,7 +45,7 @@ final class RejectsReimportTest extends IntegrationTestCase
 
         $fixed = str_replace('typo@example', 'typo@example.com', $rejects);
         $sink = new CollectingSink();
-        $this->service()->preview($this->temporaryFile($fixed), 'rejects.csv', $sink, $sink);
+        $this->service()->preview($this->temporaryFile($fixed), 'rejects.csv', Origin::Cli, $sink, $sink);
 
         self::assertSame(['1 create ok', '2 create ok'], $sink->summary());
     }
@@ -68,7 +69,7 @@ final class RejectsReimportTest extends IntegrationTestCase
         $stream = fopen('php://memory', 'w+b');
         self::assertIsResource($stream);
         $writer = new RejectsCsvWriter($stream);
-        $this->service()->preview($this->temporaryFile($csv), 'original.csv', $writer, null);
+        $this->service()->preview($this->temporaryFile($csv), 'original.csv', Origin::Cli, $writer, null);
         $writer->finish();
         rewind($stream);
 

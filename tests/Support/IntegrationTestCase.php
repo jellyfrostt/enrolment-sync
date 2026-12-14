@@ -88,7 +88,7 @@ abstract class IntegrationTestCase extends TestCase
     protected function preview(string $csv): CollectingSink
     {
         $sink = new CollectingSink();
-        $this->service()->preview($this->temporaryFile($csv), 'test.csv', $sink, $sink);
+        $this->service()->preview($this->temporaryFile($csv), 'test.csv', Origin::Cli, $sink, $sink);
 
         return $sink;
     }

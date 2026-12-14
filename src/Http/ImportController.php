@@ -138,6 +138,7 @@ final readonly class ImportController
         $summary = $this->service->preview(
             $this->store->draftPath($id, 'upload.csv'),
             $fileName,
+            Origin::Api,
             new FanOutSink(new NdjsonRowWriter($rows), $rejects),
             new NdjsonRowWriter($removals),
         );
