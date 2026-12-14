@@ -48,7 +48,7 @@ final class CsvFileTest extends TestCase
         yield 'UTF-8 with BOM' => ["\xEF\xBB\xBF" . $utf8, Encoding::Utf8];
         yield 'UTF-16LE with BOM' => ["\xFF\xFE" . mb_convert_encoding($utf8, 'UTF-16LE', 'UTF-8'), Encoding::Utf16Le];
         yield 'UTF-16BE with BOM' => ["\xFE\xFF" . mb_convert_encoding($utf8, 'UTF-16BE', 'UTF-8'), Encoding::Utf16Be];
-        yield 'Windows-1252' => [mb_convert_encoding($utf8, 'Windows-1252', 'UTF-8'), Encoding::Windows1252];
+        yield 'Windows-1252' => [mb_convert_encoding($utf8, 'Windows-1252', 'UTF-8'), Encoding::Utf8];
         yield 'CR-only line endings' => [str_replace("\n", "\r", $utf8), Encoding::Utf8];
     }
 
@@ -74,6 +74,26 @@ final class CsvFileTest extends TestCase
 
         self::assertSame("Renée €\u{0081}", $records[0]->values[1]);
         self::assertSame('O’Neil', $records[0]->values[2]);
+    }
+
+    public function testOnlyRecordsThatAreNotValidUtf8AreReadAsWindows1252(): void
+    {
+        $row = 'x@example.com,%s,%s,CS101,student,2026-03-01,2026-11-01,active,2026-02-01';
+        $bytes = self::HEADER . "\n"
+            . sprintf($row, 'José', 'Núñez') . "\n"
+            . sprintf($row, "Zo\xEB", "O\x92Brien") . "\n"
+            . sprintf($row, 'José', 'Ōtaki') . "\n";
+
+        $records = $this->records(CsvFile::open($this->temporaryFile($bytes)));
+
+        $firstNames = array_map(static fn (CsvRecord $r): string => $r->values[1], $records);
+        self::assertSame(['José', 'Zoë', 'José'], $firstNames);
+        self::assertSame('O’Brien', $records[1]->values[2]);
+        self::assertSame('Ōtaki', $records[2]->values[2]);
+        self::assertSame([false, true, false], array_map(
+            static fn (CsvRecord $r): bool => $r->decodedAsWindows1252,
+            $records,
+        ));
     }
 
     public function testMultiByteCharacterAcrossTheProbeChunkBoundaryIsStillUtf8(): void

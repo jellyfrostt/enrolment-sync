@@ -59,7 +59,8 @@ final readonly class CsvFile
             self::nextNonBlank($reader);
             $line = 0;
             while (($next = self::nextNonBlank($reader)) !== null) {
-                yield new CsvRecord(++$line, $next[1], $next[0]);
+                [$values, $physicalLine, $windows1252] = $next;
+                yield new CsvRecord(++$line, $physicalLine, $values, $windows1252);
             }
         } finally {
             $reader->close();
@@ -67,7 +68,7 @@ final readonly class CsvFile
     }
 
     /**
-     * @return array{list<string>, int}|null
+     * @return array{list<string>, int, bool}|null
      */
     private static function nextNonBlank(RecordReader $reader): ?array
     {
@@ -125,21 +126,16 @@ final readonly class CsvFile
     }
 
     /**
-     * @return resource a stream that yields UTF-8
+     * @return resource a stream that yields UTF-8, or for a file without a BOM its raw bytes
      */
     private static function openDecoded(FileProbe $probe)
     {
-        if (!in_array(Windows1252Filter::NAME, stream_get_filters(), true)) {
-            stream_filter_register(Windows1252Filter::NAME, Windows1252Filter::class);
-        }
-
         $stream = $probe->openCopy();
         fseek($stream, $probe->bomLength);
         $filter = match ($probe->encoding) {
             Encoding::Utf8 => null,
             Encoding::Utf16Le => 'convert.iconv.UTF-16LE/UTF-8',
             Encoding::Utf16Be => 'convert.iconv.UTF-16BE/UTF-8',
-            Encoding::Windows1252 => Windows1252Filter::NAME,
         };
         if ($filter !== null) {
             stream_filter_append($stream, $filter, STREAM_FILTER_READ);

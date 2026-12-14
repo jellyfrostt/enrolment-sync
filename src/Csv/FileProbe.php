@@ -9,8 +9,9 @@ use EnrolmentSync\Exception\FileException;
 use EnrolmentSync\Exception\OutputException;
 
 /**
- * One streaming pass over the raw bytes: SHA-256 of the file, its encoding (BOM, else
- * UTF-8 if every byte sequence is valid, else Windows-1252). A file with a BOM must be valid in the encoding it names.
+ * One streaming pass over the raw bytes: SHA-256 of the file and its encoding from the BOM.
+ * A file with a BOM must be valid in the encoding it names. Without a BOM the file is UTF-8,
+ * and RecordReader reads any record that is not valid UTF-8 as Windows-1252.
  *
  * The same pass copies the bytes to a private temporary file, and every later read uses that
  * copy (openCopy). So the hash and both planner passes see exactly the same bytes, even if
@@ -69,7 +70,8 @@ final readonly class FileProbe
                 $utf16->check($chunk);
                 continue;
             }
-            if ($validUtf8) {
+            // Only a UTF-8 BOM promises valid UTF-8; without a BOM, records are checked one by one.
+            if ($encoding === Encoding::Utf8 && $validUtf8) {
                 [$validUtf8, $carry] = self::checkUtf8($carry . $chunk);
             }
         }
@@ -86,7 +88,7 @@ final readonly class FileProbe
 
         return new self(
             hash_final($hash),
-            $encoding ?? ($validUtf8 ? Encoding::Utf8 : Encoding::Windows1252),
+            $encoding ?? Encoding::Utf8,
             $bomLength,
             $copy,
         );

@@ -45,7 +45,12 @@ final class RecordReader
     }
 
     /**
-     * @return array{list<string>, int}|null the field values and the physical start line, or null at the end
+     * A record that is not valid UTF-8 is decoded as Windows-1252, record by record, so one stray
+     * byte does not change how the rest of the file is read. (A file with a BOM was already checked
+     * by FileProbe, and UTF-16 arrives here as UTF-8, so this only happens without a BOM.)
+     *
+     * @return array{list<string>, int, bool}|null the field values, the physical start line and whether
+     *     the record was decoded as Windows-1252; null at the end
      */
     public function next(): ?array
     {
@@ -81,12 +86,16 @@ final class RecordReader
 
         // Drop the record's own line ending; line breaks inside quoted fields stay.
         $record = preg_replace('/(?:\r\n|\r|\n)\z/', '', $record) ?? $record;
+        $windows1252 = !mb_check_encoding($record, 'UTF-8');
+        if ($windows1252) {
+            $record = mb_convert_encoding($record, 'UTF-8', 'Windows-1252');
+        }
         $values = array_map(
             static fn (?string $value): string => $value ?? '',
             str_getcsv($record, $this->delimiter, '"', ''),
         );
 
-        return [$values, $startLine];
+        return [$values, $startLine, $windows1252];
     }
 
     /**
