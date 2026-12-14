@@ -113,6 +113,15 @@ of the DST spring-forward gap (detected by round-tripping: parse in Pacific/Auck
 back, compare). Local times that occur twice (autumn fall-back) resolve to the **earlier**
 instant (NZDT, +13:00).
 
+Plausibility (also `bad_date`, message says which limit was hit):
+
+* every timestamp must lie between `1970-01-01T00:00:00Z` and `2100-01-01T00:00:00Z`
+  (catches `0001-01-01`, `9999-12-31` placeholders and two-digit-year accidents);
+* `source_updated_at` must not be more than `MAX_FUTURE_SKEW` (default 24 hours) after the time
+  of the import. A future watermark would make every later correction of that enrolment
+  `stale_source` forever, so it is rejected instead of stored. The skew allows for clock
+  differences between exporting systems.
+
 All conversion to UTC happens in PHP (one tz database). Values are stored as `timestamptz`
 with microsecond precision, and the DB session runs with `TimeZone=UTC`.
 
@@ -344,5 +353,5 @@ stdout carries only protocol messages; logs go to stderr.
 ## 11. Configuration (environment variables)
 
 `DB_HOST`, `DB_PORT` (5432), `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `APP_SECRET`, `STORAGE_DIR` (`var`),
-`IMPORT_LOCK_TIMEOUT` (10), `PREVIEW_TOKEN_TTL` (1800). Missing DB settings are a configuration
+`IMPORT_LOCK_TIMEOUT` (10), `PREVIEW_TOKEN_TTL` (1800), `MAX_FUTURE_SKEW` (86400 seconds). Missing DB settings are a configuration
 error with a clear message; nothing is hard-coded.

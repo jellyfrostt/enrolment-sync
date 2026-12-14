@@ -156,11 +156,21 @@ The brief says local time but does not say what happens at DST changes:
 All conversion happens in PHP, so one time-zone database is used. Timestamps are stored as UTC
 `timestamptz`.
 
-### 3.7 Placeholder values
+### 3.7 Implausible timestamps
+The brief only requires valid ISO-8601. A syntactically valid date can still be clearly wrong, and
+with the staleness rule some wrong dates do lasting damage. Two limits, both `bad_date`:
+- Timestamps outside 1970-2100 are rejected. Exports use `0001-01-01` / `9999-12-31` as "unknown",
+  and two-digit years turn into year 0026. Storing those would be silently wrong.
+- `source_updated_at` more than 24 hours in the future (configurable `MAX_FUTURE_SKEW`) is rejected.
+  If it were stored, every later, genuine correction of that enrolment would be older than it and
+  be skipped as `stale_source` forever. The 24-hour allowance covers clock skew between systems.
+`starts_at` and `ends_at` in the future are of course normal and allowed.
+
+### 3.8 Placeholder values
 A name made only of punctuation (`-`, `.`, `N/A`-style) is `missing_field`. A real surname such as
 "Null" is kept.
 
-### 3.8 `ok` for updates and unchanged rows
+### 3.9 `ok` for updates and unchanged rows
 The brief defines `ok` as "the row is valid and is created", but `update` and `unchanged` rows
 need a reason too. `ok` is the only fitting code, so every accepted row has reason `ok`.
 
