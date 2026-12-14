@@ -179,6 +179,44 @@ final class ServerSmokeTest extends IntegrationTestCase
     }
 
     /**
+     * A fatal error (here: memory exhausted while the services are built) skips every catch
+     * block. The client must still get the §9 JSON 500, never PHP's error text, even with
+     * display_errors on; the details go to the server log.
+     */
+    public function testAFatalErrorIsAJsonInternalError(): void
+    {
+        // Loaded before Composer's autoloader, so the front controller gets this ServiceFactory.
+        $prepend = $this->temporaryFile(<<<'PHP'
+            <?php
+            namespace EnrolmentSync;
+
+            final class ServiceFactory
+            {
+                public static function fromEnvironment(): never
+                {
+                    $blocks = [];
+                    while (true) {
+                        $blocks[] = str_repeat('x', 1 << 20);
+                    }
+                }
+            }
+            PHP, '.php');
+        $this->startServer(['-d', 'auto_prepend_file=' . $prepend, '-d', 'display_errors=1', '-d', 'html_errors=1']);
+
+        [$status, $headers, $body] = $this->curl(['/api/health']);
+
+        self::assertSame(500, $status, $body);
+        self::assertStringContainsString('content-type: application/json; charset=utf-8', $headers);
+        self::assertSame(
+            ['error' => ['code' => 'internal_error', 'message' => 'An unexpected error occurred.']],
+            self::decode($body),
+        );
+        $log = $this->serverLog();
+        self::assertStringContainsString('Allowed memory size', $log, 'the details go to the server log');
+        self::assertMatchesRegularExpression('#"path":"/api/health","status":500,#', $log);
+    }
+
+    /**
      * @param list<string> $arguments curl arguments; the last one is the path
      * @return array{int, string, string} status, lower-cased headers, body
      */

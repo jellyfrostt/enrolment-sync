@@ -126,6 +126,19 @@ final readonly class Kernel
         set_time_limit(0);
     }
 
+    /**
+     * For the front controller's shutdown function: a fatal error (memory or time limit) that no
+     * catch block saw. It is logged like any other failure and the client gets internal_error.
+     *
+     * @param array{type: int, message: string, file: string, line: int} $error from error_get_last()
+     */
+    public function fatalError(Request $request, array $error): Response
+    {
+        $this->writeError($request, 'fatal error', $error['message'], $error['file'] . ':' . $error['line']);
+
+        return self::internalError();
+    }
+
     private static function internalError(): Response
     {
         return Response::error(500, 'internal_error', 'An unexpected error occurred.');
@@ -133,14 +146,19 @@ final readonly class Kernel
 
     private function logError(Request $request, Throwable $e): void
     {
+        $this->writeError($request, $e::class, $e->getMessage(), $e->getFile() . ':' . $e->getLine());
+    }
+
+    private function writeError(Request $request, string $exception, string $message, string $at): void
+    {
         fwrite($this->log, json_encode([
             'time' => date(DATE_ATOM),
             'level' => 'error',
             'method' => $request->method,
             'path' => $request->path,
-            'exception' => $e::class,
-            'message' => $e->getMessage(),
-            'at' => $e->getFile() . ':' . $e->getLine(),
+            'exception' => $exception,
+            'message' => $message,
+            'at' => $at,
         ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
     }
 }

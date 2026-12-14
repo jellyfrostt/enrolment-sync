@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace EnrolmentSync;
 
+use Closure;
 use ErrorException;
 
 /**
@@ -14,9 +15,33 @@ use ErrorException;
  */
 final class ErrorHandler
 {
+    /** Errors that end the script at once: no catch block or error handler ever sees them. */
+    private const int FATAL = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
+
+    /** Freed before $handler runs, so that a script that ran out of memory has room to report it. */
+    private const int RESERVED_MEMORY_BYTES = 256 * 1024;
+
     public static function install(): void
     {
         set_error_handler(self::handle(...), E_WARNING | E_NOTICE | E_USER_WARNING | E_USER_NOTICE);
+    }
+
+    /**
+     * Calls $handler at shutdown if the script ended with a fatal error, such as the memory or
+     * execution time limit.
+     *
+     * @param Closure(array{type: int, message: string, file: string, line: int}): void $handler
+     */
+    public static function onFatalError(Closure $handler): void
+    {
+        $reserved = str_repeat("\0", self::RESERVED_MEMORY_BYTES);
+        register_shutdown_function(static function () use (&$reserved, $handler): void {
+            $reserved = null;
+            $error = error_get_last();
+            if ($error !== null && ($error['type'] & self::FATAL) !== 0) {
+                $handler($error);
+            }
+        });
     }
 
     /**
