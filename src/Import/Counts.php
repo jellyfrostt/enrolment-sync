@@ -9,6 +9,7 @@ use EnrolmentSync\Domain\Reason;
 
 /**
  * Number of rows per action and per reason. Every action and reason is always present.
+ * Also counts the rows that were read as Windows-1252 (not part of toArray()).
  */
 final class Counts
 {
@@ -17,6 +18,8 @@ final class Counts
 
     /** @var array<string, int> */
     private array $reasons;
+
+    private int $windows1252Rows = 0;
 
     public function __construct()
     {
@@ -28,6 +31,16 @@ final class Counts
     {
         $this->actions[$action->value]++;
         $this->reasons[$reason->value]++;
+    }
+
+    public function addWindows1252Row(): void
+    {
+        $this->windows1252Rows++;
+    }
+
+    public function windows1252Rows(): int
+    {
+        return $this->windows1252Rows;
     }
 
     public function action(Action $action): int

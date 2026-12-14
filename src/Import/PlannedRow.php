@@ -16,6 +16,7 @@ final readonly class PlannedRow
      * @param list<Change> $changes for create: every field with from = null
      * @param list<string> $rawHeader the file's header as written
      * @param list<string> $rawValues the row's values as written (for rejects.csv)
+     * @param bool $decodedAsWindows1252 the record was not valid UTF-8 and was read as Windows-1252
      */
     public function __construct(
         public int $line,
@@ -29,6 +30,7 @@ final readonly class PlannedRow
         public array $changes,
         public array $rawHeader,
         public array $rawValues,
+        public bool $decodedAsWindows1252 = false,
     ) {
     }
 

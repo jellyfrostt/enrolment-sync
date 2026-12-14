@@ -154,6 +154,9 @@ final class Planner
                 );
             }
             $counts->add($item->action, $item->reason);
+            if ($item->decodedAsWindows1252) {
+                $counts->addWindows1252Row();
+            }
             $sink->accept($item);
         }
     }
@@ -182,6 +185,7 @@ final class Planner
             $changes,
             $file->columns->header,
             $record->values,
+            $record->decodedAsWindows1252,
         );
     }
 }
