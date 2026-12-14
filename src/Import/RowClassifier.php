@@ -12,17 +12,22 @@ use EnrolmentSync\Validation\ValidRow;
 /**
  * Rule 4: compares an in-file winner with what is stored. Pure: no I/O.
  *
- * The enrolment and, for the person's name-source row, the person's names are each a record
- * with its own source_updated_at watermark. For each record:
- * - nothing stored                                 -> create
- * - same data, row not newer                       -> unchanged (an older but identical row needs no fixing)
- * - same data, row newer                           -> update (the watermark must advance, or an
- *                                                     older file could later overwrite newer data)
- * - different data, row at least as new as stored -> update
- * - different data, stored newer                   -> stale: stored data is kept
+ * Two records are compared, each with its own source_updated_at watermark: the enrolment and,
+ * for the person's name-source row only, the person's names. Each comparison follows one rule:
+ * - nothing stored                                  -> write every field
+ * - stored data is different, row at least as new   -> write the changed fields
+ * - same data, row newer                            -> write the watermark (it must advance, or an
+ *                                                      older file could later overwrite newer data)
+ * - same data, row not newer                        -> nothing to write
+ * - different data, stored newer                    -> stale: the stored data is kept
+ * A written watermark is listed as a change like any other field.
  *
- * A stale enrolment skips the whole row (and its names). Stale names alone only skip the row
- * when nothing else would change; otherwise the row is an update that leaves the names alone.
+ * The row's action then follows from the two comparisons:
+ * - stale enrolment          -> skip / stale_source (its names are not written either)
+ * - no enrolment stored      -> create
+ * - anything to write        -> update (stale names are kept, and the message says so)
+ * - stale names, nothing else -> skip / stale_source
+ * - otherwise                -> unchanged
  */
 final class RowClassifier
 {
@@ -32,59 +37,44 @@ final class RowClassifier
         ?StoredEnrolment $enrolment,
         ?StoredPerson $person,
     ): Decision {
-        $enrolmentChanges = $this->enrolmentChanges($row, $enrolment);
-        $personChanges = $isNameSource ? $this->personChanges($row, $person) : [];
-        $namesStale = $isNameSource && $person !== null && $personChanges !== []
-            && $person->sourceUpdatedAt > $row->sourceUpdatedAt;
-        $writesPerson = $isNameSource && !$namesStale
-            && ($person === null || $personChanges !== [] || $row->sourceUpdatedAt > $person->sourceUpdatedAt);
-        if ($writesPerson && $person?->sourceUpdatedAt !== $row->sourceUpdatedAt) {
-            $personChanges[] = new Change(
-                'person_source_updated_at',
-                self::iso($person?->sourceUpdatedAt),
-                Timestamp::toIso($row->sourceUpdatedAt),
-            );
-        }
-        $namesKept = $namesStale ? sprintf(
-            'names not changed: the database has newer names (source_updated_at %s)',
-            Timestamp::toIso($person->sourceUpdatedAt),
-        ) : null;
-
-        if ($enrolment === null) {
-            return new Decision(
-                Action::Create,
-                Reason::Ok,
-                $namesKept,
-                [...$enrolmentChanges, ...($writesPerson ? $personChanges : [])],
-                writesEnrolment: true,
-                writesPerson: $writesPerson,
-            );
-        }
-
-        if ($enrolmentChanges !== [] && $enrolment->sourceUpdatedAt > $row->sourceUpdatedAt) {
-            return $this->stale(sprintf(
+        $enrolmentComparison = self::compare(
+            self::enrolmentFields($row, $enrolment),
+            'source_updated_at',
+            $enrolment?->sourceUpdatedAt,
+            $row->sourceUpdatedAt,
+        );
+        if ($enrolment !== null && $enrolmentComparison->isStale) {
+            return self::stale(sprintf(
                 'the database has newer data for this enrolment (stored source_updated_at %s, row %s)',
                 Timestamp::toIso($enrolment->sourceUpdatedAt),
                 Timestamp::toIso($row->sourceUpdatedAt),
             ));
         }
-        $writesEnrolment = $enrolmentChanges !== [] || $row->sourceUpdatedAt > $enrolment->sourceUpdatedAt;
-        if ($writesEnrolment && $row->sourceUpdatedAt !== $enrolment->sourceUpdatedAt) {
-            $enrolmentChanges[] = new Change(
-                'source_updated_at',
-                Timestamp::toIso($enrolment->sourceUpdatedAt),
-                Timestamp::toIso($row->sourceUpdatedAt),
-            );
+
+        $namesComparison = $isNameSource
+            ? self::compare(
+                self::nameFields($row, $person),
+                'person_source_updated_at',
+                $person?->sourceUpdatedAt,
+                $row->sourceUpdatedAt,
+            )
+            : Comparison::nothingToWrite();
+        $namesKept = $person !== null && $namesComparison->isStale ? sprintf(
+            'names not changed: the database has newer names (source_updated_at %s)',
+            Timestamp::toIso($person->sourceUpdatedAt),
+        ) : null;
+        $changes = [...$enrolmentComparison->changes, ...$namesComparison->changes];
+        $writesEnrolment = $enrolmentComparison->writes();
+        $writesPerson = $namesComparison->writes();
+
+        if ($enrolment === null) {
+            return new Decision(Action::Create, Reason::Ok, $namesKept, $changes, $writesEnrolment, $writesPerson);
         }
-
-        if ($writesEnrolment || $writesPerson) {
-            $changes = [...$enrolmentChanges, ...($writesPerson ? $personChanges : [])];
-
+        if ($changes !== []) {
             return new Decision(Action::Update, Reason::Ok, $namesKept, $changes, $writesEnrolment, $writesPerson);
         }
-
-        if ($namesStale) {
-            return $this->stale(sprintf(
+        if ($person !== null && $namesComparison->isStale) {
+            return self::stale(sprintf(
                 'the database has newer names for this person (stored source_updated_at %s, row %s)',
                 Timestamp::toIso($person->sourceUpdatedAt),
                 Timestamp::toIso($row->sourceUpdatedAt),
@@ -95,42 +85,11 @@ final class RowClassifier
     }
 
     /**
-     * Changed enrolment fields. For a new enrolment every field, from null, including
-     * source_updated_at; for a stored one only data fields (the watermark is added by the caller).
+     * One record against its stored version (the rule in the class comment).
      *
-     * @return list<Change>
+     * @param array<string, array{?string, string}> $fields field => [stored, row]; stored null when nothing is stored
      */
-    private function enrolmentChanges(ValidRow $row, ?StoredEnrolment $stored): array
-    {
-        $fields = [
-            'role' => [$stored?->role, $row->role],
-            'starts_at' => [self::iso($stored?->startsAt), Timestamp::toIso($row->startsAt)],
-            'ends_at' => [self::iso($stored?->endsAt), Timestamp::toIso($row->endsAt)],
-            'status' => [$stored?->status, $row->status],
-        ];
-        if ($stored === null) {
-            $fields['source_updated_at'] = [null, Timestamp::toIso($row->sourceUpdatedAt)];
-        }
-
-        return self::differences($fields);
-    }
-
-    /**
-     * @return list<Change>
-     */
-    private function personChanges(ValidRow $row, ?StoredPerson $stored): array
-    {
-        return self::differences([
-            'first_name' => [$stored?->firstName, $row->firstName],
-            'last_name' => [$stored?->lastName, $row->lastName],
-        ]);
-    }
-
-    /**
-     * @param array<string, array{?string, string}> $fields field => [stored, row]
-     * @return list<Change>
-     */
-    private static function differences(array $fields): array
+    private static function compare(array $fields, string $watermarkField, ?int $storedAt, int $rowAt): Comparison
     {
         $changes = [];
         foreach ($fields as $field => [$from, $to]) {
@@ -138,11 +97,41 @@ final class RowClassifier
                 $changes[] = new Change($field, $from, $to);
             }
         }
+        if ($storedAt !== null && $storedAt > $rowAt) {
+            return $changes === [] ? Comparison::nothingToWrite() : Comparison::stale();
+        }
+        if ($storedAt !== $rowAt) {
+            $changes[] = new Change($watermarkField, self::iso($storedAt), Timestamp::toIso($rowAt));
+        }
 
-        return $changes;
+        return new Comparison(false, $changes);
     }
 
-    private function stale(string $message): Decision
+    /**
+     * @return array<string, array{?string, string}>
+     */
+    private static function enrolmentFields(ValidRow $row, ?StoredEnrolment $stored): array
+    {
+        return [
+            'role' => [$stored?->role, $row->role],
+            'starts_at' => [self::iso($stored?->startsAt), Timestamp::toIso($row->startsAt)],
+            'ends_at' => [self::iso($stored?->endsAt), Timestamp::toIso($row->endsAt)],
+            'status' => [$stored?->status, $row->status],
+        ];
+    }
+
+    /**
+     * @return array<string, array{?string, string}>
+     */
+    private static function nameFields(ValidRow $row, ?StoredPerson $stored): array
+    {
+        return [
+            'first_name' => [$stored?->firstName, $row->firstName],
+            'last_name' => [$stored?->lastName, $row->lastName],
+        ];
+    }
+
+    private static function stale(string $message): Decision
     {
         return new Decision(Action::Skip, Reason::StaleSource, $message, [], false, false);
     }
