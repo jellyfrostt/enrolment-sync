@@ -134,11 +134,12 @@ final class ImportService
                     $this->tokens->verify($token, $file->sha256(), $state->revision());
                 }
 
-                $writer = new ChangeWriter($pdo);
-                $counts = (new Planner($validator))->plan($file, $index, $state, $writer, $sink);
-                $removed = $this->removalScanner->scan($index, $state, $removals, $writer);
-                $writer->assertNoPlaceholdersLeft();
-                if ($writer->changedRows() > 0) {
+                // Plan everything first, then write: every decision is made against committed
+                // data (with statistics PostgreSQL can trust), none against half-written data.
+                $writes = new PlannedWrites();
+                $counts = (new Planner($validator))->plan($file, $index, $state, $writes, $sink);
+                $removed = $this->removalScanner->scan($index, $state, $removals, $writes);
+                if ((new ChangeWriter($pdo))->write($writes) > 0) {
                     $pdo->exec('UPDATE sync_state SET revision = revision + 1 WHERE id = 1');
                 }
                 $finishedAt = $this->clock->now();

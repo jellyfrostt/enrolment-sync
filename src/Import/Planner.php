@@ -18,8 +18,8 @@ use EnrolmentSync\Validation\ValidRow;
  *
  * Rules 1-3 come from the row itself and the InFileIndex. In-file winners are buffered with
  * the rows around them; every CHUNK_SIZE winners the stored state is looked up with one query,
- * rule 4 is applied, the ChangeWriter (apply only) writes the chunk, and the buffered rows are
- * emitted to the sink in file order. Memory is bounded by the chunk, not the file.
+ * rule 4 is applied, the writes are recorded (apply only), and the buffered rows are emitted
+ * to the sink in file order. Memory is bounded by the chunk, not the file.
  */
 final class Planner
 {
@@ -39,7 +39,7 @@ final class Planner
         CsvFile $file,
         InFileIndex $index,
         StoredState $state,
-        ?ChangeWriter $writer,
+        ?PlannedWrites $writes,
         RowSink $sink,
     ): Counts {
         $counts = new Counts();
@@ -55,12 +55,12 @@ final class Planner
             $winners += $item instanceof PendingWinner ? 1 : 0;
 
             if ($winners >= self::CHUNK_SIZE || count($buffer) >= self::MAX_BUFFERED_ROWS) {
-                $this->flush($buffer, $file, $state, $writer, $sink, $counts);
+                $this->flush($buffer, $file, $state, $writes, $sink, $counts);
                 $buffer = [];
                 $winners = 0;
             }
         }
-        $this->flush($buffer, $file, $state, $writer, $sink, $counts);
+        $this->flush($buffer, $file, $state, $writes, $sink, $counts);
 
         return $counts;
     }
@@ -101,7 +101,7 @@ final class Planner
     }
 
     /**
-     * Rule 4 for the buffered winners, then writes (apply only) and emission in file order.
+     * Rule 4 for the buffered winners, then recording the writes (apply only) and emission in file order.
      *
      * @param list<PlannedRow|PendingWinner> $buffer
      */
@@ -109,7 +109,7 @@ final class Planner
         array $buffer,
         CsvFile $file,
         StoredState $state,
-        ?ChangeWriter $writer,
+        ?PlannedWrites $writes,
         RowSink $sink,
         Counts $counts,
     ): void {
@@ -131,11 +131,8 @@ final class Planner
                 $enrolments[InFileIndex::key($winner->row->email, $winner->row->courseCode)] ?? null,
                 $winner->isNameSource ? ($people[$winner->row->email] ?? null) : null,
             );
+            $writes?->add($winner->row, $decisions[$position]);
         }
-        $writer?->write(array_map(
-            static fn (int $position): array => [$winners[$position]->row, $decisions[$position]],
-            array_keys($decisions),
-        ));
 
         foreach ($buffer as $position => $item) {
             if ($item instanceof PendingWinner) {

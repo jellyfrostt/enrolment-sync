@@ -19,8 +19,6 @@ interface StoredState
     public function enrolments(array $keys): array;
 
     /**
-     * People with real names; placeholders created earlier in the same apply are left out.
-     *
      * @param list<string> $emails at most a few hundred
      * @return array<string, StoredPerson> keyed by email
      */

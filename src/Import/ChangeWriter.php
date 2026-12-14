@@ -4,26 +4,33 @@ declare(strict_types=1);
 
 namespace EnrolmentSync\Import;
 
-use EnrolmentSync\Domain\Action;
-use EnrolmentSync\Domain\Timestamp;
-use EnrolmentSync\Validation\ValidRow;
-use LogicException;
 use PDO;
 
 /**
- * Writes one apply's changes, chunk by chunk, inside the apply transaction.
+ * Writes the planned changes of one apply inside the apply transaction, in three phases:
+ * people, then deletions, then enrolments (every enrolment's person exists by then).
  *
  * Every upsert is also guarded in SQL: it only overwrites a stored row whose
  * source_updated_at is not newer and whose values actually differ, so even a stale plan
  * could neither go back in time nor touch updated_at of an identical row.
  *
- * People: names come only from a person's name-source row. A new enrolment can come before
- * that row in the file, and its person must already exist (foreign key), so it inserts a
- * placeholder person (source_updated_at = -infinity, ON CONFLICT DO NOTHING). The name-source
- * row always overwrites it later in the same transaction; assertNoPlaceholdersLeft() checks that.
+ * Statistics: autovacuum cannot analyse rows that are not committed yet, so after this transaction
+ * writes many rows into a nearly empty table, PostgreSQL still plans as if the table were empty.
+ * - The foreign-key check of each new enrolment (SELECT ... FROM people WHERE id = $1) is planned
+ *   once per connection and cached. Planned against a tiny people table it is a sequential scan,
+ *   and every later check scans all people again. ANALYZE people after writing them makes
+ *   PostgreSQL plan it again, now with an index scan (this matters for the long-lived MCP
+ *   connection, whose cached plan may come from an earlier import).
+ * - ANALYZE enrolments at the end gives the next preview or import correct statistics at once,
+ *   instead of whenever autovacuum gets to it. Planned with "enrolments is empty", the per-chunk
+ *   lookup joins on course_code first, which multiplies rows when few courses are shared by many
+ *   people, and a 200,000-row dry run took minutes instead of seconds.
  */
 final class ChangeWriter
 {
+    /** Rows per INSERT or DELETE statement. */
+    public const int BATCH_SIZE = 500;
+
     private const string UPSERT_PEOPLE = <<<'SQL'
         INSERT INTO people (email, first_name, last_name, source_updated_at)
         VALUES %s
@@ -37,18 +44,13 @@ final class ChangeWriter
               IS DISTINCT FROM (EXCLUDED.first_name, EXCLUDED.last_name, EXCLUDED.source_updated_at)
         SQL;
 
-    private const string INSERT_PLACEHOLDER_PEOPLE = <<<'SQL'
-        INSERT INTO people (email, first_name, last_name, source_updated_at)
-        VALUES %s
-        ON CONFLICT (email) DO NOTHING
-        SQL;
-
+    // A person missing here would be a planning error: the subquery then gives NULL and the
+    // NOT NULL constraint fails the import, instead of the row being dropped silently.
     private const string UPSERT_ENROLMENTS = <<<'SQL'
         INSERT INTO enrolments (person_id, course_code, role, starts_at, ends_at, status, source_updated_at)
-        SELECT p.id, v.course_code, v.role, v.starts_at::timestamptz, v.ends_at::timestamptz,
-               v.status, v.source_updated_at::timestamptz
+        SELECT (SELECT p.id FROM people p WHERE p.email = v.email), v.course_code, v.role,
+               v.starts_at::timestamptz, v.ends_at::timestamptz, v.status, v.source_updated_at::timestamptz
         FROM (VALUES %s) AS v (email, course_code, role, starts_at, ends_at, status, source_updated_at)
-        JOIN people p ON p.email = v.email
         ON CONFLICT (person_id, course_code) DO UPDATE SET
             role = EXCLUDED.role,
             starts_at = EXCLUDED.starts_at,
@@ -69,88 +71,45 @@ final class ChangeWriter
         WHERE e.person_id = p.id AND p.email = v.email AND e.course_code = v.course_code
         SQL;
 
-    private int $changedRows = 0;
-
     public function __construct(private readonly PDO $pdo)
     {
     }
 
     /**
-     * @param list<array{ValidRow, Decision}> $decisions one chunk of in-file winners
+     * @return int rows inserted, updated or deleted
      */
-    public function write(array $decisions): void
+    public function write(PlannedWrites $writes): int
     {
-        $people = [];
-        $placeholders = [];
-        $enrolments = [];
-        foreach ($decisions as [$row, $decision]) {
-            if ($decision->writesPerson) {
-                $people[] = [$row->email, $row->firstName, $row->lastName, Timestamp::toSql($row->sourceUpdatedAt)];
-            } elseif ($decision->action === Action::Create) {
-                $placeholders[$row->email] = [
-                    $row->email,
-                    $row->firstName,
-                    $row->lastName,
-                    PostgresStoredState::PLACEHOLDER_TIMESTAMP,
-                ];
-            }
-            if ($decision->writesEnrolment) {
-                $enrolments[] = [
-                    $row->email,
-                    $row->courseCode,
-                    $row->role,
-                    Timestamp::toSql($row->startsAt),
-                    Timestamp::toSql($row->endsAt),
-                    $row->status,
-                    Timestamp::toSql($row->sourceUpdatedAt),
-                ];
-            }
-        }
+        $people = $this->executeAll(self::UPSERT_PEOPLE, $writes->people(self::BATCH_SIZE));
+        $this->analyzeIfChanged('people', $people);
+        $removed = $this->executeAll(self::DELETE_ENROLMENTS, $writes->removals(self::BATCH_SIZE));
+        $enrolments = $this->executeAll(self::UPSERT_ENROLMENTS, $writes->enrolments(self::BATCH_SIZE));
+        $this->analyzeIfChanged('enrolments', $removed + $enrolments);
 
-        $this->execute(self::UPSERT_PEOPLE, $people);
-        $this->execute(self::INSERT_PLACEHOLDER_PEOPLE, array_values($placeholders));
-        $this->execute(self::UPSERT_ENROLMENTS, $enrolments);
+        return $people + $removed + $enrolments;
     }
 
     /**
-     * @param list<array{string, string}> $keys (email, course_code)
+     * @param iterable<list<list<string>>> $batches
+     * @return int rows changed
      */
-    public function deleteEnrolments(array $keys): void
+    private function executeAll(string $sqlTemplate, iterable $batches): int
     {
-        $this->execute(self::DELETE_ENROLMENTS, $keys);
-    }
-
-    /** Rows inserted, updated or deleted so far (placeholders included). */
-    public function changedRows(): int
-    {
-        return $this->changedRows;
-    }
-
-    /**
-     * Every placeholder person must have been overwritten by its name-source row. If one is
-     * left the plan was inconsistent; throwing rolls the whole import back.
-     */
-    public function assertNoPlaceholdersLeft(): void
-    {
-        $statement = $this->pdo->prepare('SELECT email FROM people WHERE source_updated_at = ?::timestamptz LIMIT 1');
-        $statement->execute([PostgresStoredState::PLACEHOLDER_TIMESTAMP]);
-        $email = $statement->fetchColumn();
-        if ($email !== false) {
-            throw new LogicException(sprintf('Import plan error: person %s has no names.', (string) $email));
+        $changed = 0;
+        foreach ($batches as $rows) {
+            $tuple = '(' . implode(', ', array_fill(0, count($rows[0]), '?')) . ')';
+            $statement = $this->pdo->prepare(sprintf($sqlTemplate, implode(', ', array_fill(0, count($rows), $tuple))));
+            $statement->execute(array_merge(...$rows));
+            $changed += $statement->rowCount();
         }
+
+        return $changed;
     }
 
-    /**
-     * @param list<list<string>> $rows rows of equal length, used as one multi-row VALUES list
-     */
-    private function execute(string $sqlTemplate, array $rows): void
+    private function analyzeIfChanged(string $table, int $changedRows): void
     {
-        if ($rows === []) {
-            return;
+        if ($changedRows > 0) {
+            $this->pdo->exec('ANALYZE ' . $table);
         }
-        $tuple = '(' . implode(', ', array_fill(0, count($rows[0]), '?')) . ')';
-        $statement = $this->pdo->prepare(sprintf($sqlTemplate, implode(', ', array_fill(0, count($rows), $tuple))));
-        $statement->execute(array_merge(...$rows));
-        $this->changedRows += $statement->rowCount();
     }
 }

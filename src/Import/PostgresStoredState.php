@@ -16,9 +16,6 @@ final class PostgresStoredState implements StoredState
 {
     private const int FETCH_SIZE = 1000;
 
-    /** Placeholder people get this watermark until their name-source row overwrites them (see ChangeWriter). */
-    public const string PLACEHOLDER_TIMESTAMP = '-infinity';
-
     public function __construct(private readonly PDO $pdo)
     {
     }
@@ -71,10 +68,9 @@ final class PostgresStoredState implements StoredState
             SELECT email, first_name, last_name,
                    (EXTRACT(EPOCH FROM source_updated_at) * 1000000)::bigint AS source_updated_at
             FROM people
-            WHERE email IN (%s) AND source_updated_at <> '%s'
+            WHERE email IN (%s)
             SQL,
             implode(', ', array_fill(0, count($emails), '?')),
-            self::PLACEHOLDER_TIMESTAMP,
         ));
         $statement->execute($emails);
 
