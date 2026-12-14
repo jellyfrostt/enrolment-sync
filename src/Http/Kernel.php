@@ -75,7 +75,11 @@ final readonly class Kernel
 
         $router = new Router();
         $router->add('GET', '/api/health', static fn (): Response => $health->show());
-        $router->add('POST', '/api/imports', static fn (Request $r): Response => $imports->create($r));
+        $router->add('POST', '/api/imports', static function (Request $r) use ($imports): Response {
+            self::liftTimeLimit();
+
+            return $imports->create($r);
+        });
         $router->add(
             'GET',
             '/api/imports/{id}',
@@ -99,10 +103,27 @@ final readonly class Kernel
         $router->add(
             'POST',
             '/api/imports/{id}/apply',
-            static fn (Request $r, array $p): Response => $imports->apply($r, $p['id']),
+            static function (Request $r, array $p) use ($imports): Response {
+                self::liftTimeLimit();
+
+                return $imports->apply($r, $p['id']);
+            },
         );
 
         return $router;
+    }
+
+    /**
+     * Upload-and-preview and apply read the whole file, so their run time grows with it: a
+     * 200,000-row file needs more CPU time than the 30 seconds `php -S` allows by default, and
+     * the CLI has no limit at all. The limit is lifted here, for these two routes only, rather
+     * than in docker/php/php.ini: that way it also holds when `php -S` runs without that ini
+     * file, and every other request keeps the configured limit. The upload size limit bounds
+     * the work.
+     */
+    private static function liftTimeLimit(): void
+    {
+        set_time_limit(0);
     }
 
     private static function internalError(): Response

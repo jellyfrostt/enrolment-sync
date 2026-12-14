@@ -6,6 +6,7 @@ namespace EnrolmentSync\Tests\Integration\Http;
 
 use EnrolmentSync\Import\ImportService;
 use EnrolmentSync\Tests\Support\CliProcess;
+use EnrolmentSync\Tests\Support\EnrolmentCsvGenerator;
 use EnrolmentSync\Tests\Support\IntegrationTestCase;
 use RuntimeException;
 
@@ -16,6 +17,8 @@ use RuntimeException;
 final class ServerSmokeTest extends IntegrationTestCase
 {
     private const string SAMPLE = __DIR__ . '/../../../sample/enrolments_sample.csv';
+    /** Enough rows to need several seconds of CPU time for the preview, and again for the apply. */
+    private const int LONG_IMPORT_ROWS = 10_000;
 
     /** @var resource|null */
     private $server;
@@ -30,6 +33,15 @@ final class ServerSmokeTest extends IntegrationTestCase
     {
         parent::setUp();
         $this->storageDir = sys_get_temp_dir() . '/enrolment-sync-smoke-' . bin2hex(random_bytes(6));
+    }
+
+    /**
+     * Each test starts its own server, so a test can pass ini settings such as the time limit.
+     *
+     * @param list<string> $phpOptions e.g. ['-d', 'max_execution_time=1']
+     */
+    private function startServer(array $phpOptions = []): void
+    {
         $port = self::freePort();
         $this->baseUrl = 'http://127.0.0.1:' . $port;
         $log = tmpfile();
@@ -37,7 +49,7 @@ final class ServerSmokeTest extends IntegrationTestCase
         $this->serverLog = $log;
         $root = dirname(__DIR__, 3);
         $server = proc_open(
-            [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $root . '/public', $root . '/public/index.php'],
+            [PHP_BINARY, ...$phpOptions, '-S', '127.0.0.1:' . $port, '-t', "$root/public", "$root/public/index.php"],
             [0 => ['pipe', 'r'], 1 => $log, 2 => $log],
             $pipes,
             $root,
@@ -62,6 +74,7 @@ final class ServerSmokeTest extends IntegrationTestCase
 
     public function testUploadPreviewDownloadAndApplyOverRealHttp(): void
     {
+        $this->startServer();
         [$status, $headers, $body] = $this->curl(['-F', 'file=@' . self::SAMPLE . ';type=text/csv', '/api/imports']);
         self::assertSame(201, $status, $body);
         self::assertStringContainsString('content-type: application/json; charset=utf-8', $headers);
@@ -108,6 +121,7 @@ final class ServerSmokeTest extends IntegrationTestCase
      */
     public function testSimultaneousAppliesOfOnePreviewRunOnce(): void
     {
+        $this->startServer();
         $cli = self::runCli(['import', '--file', self::SAMPLE]);
         self::assertSame(0, $cli->exitCode, $cli->stderr);
         [, , $body] = $this->curl(['-F', 'file=@' . self::SAMPLE, '/api/imports']);
@@ -133,6 +147,35 @@ final class ServerSmokeTest extends IntegrationTestCase
         sort($outcomes);
         self::assertSame(['200 ok', '409 already_applied'], $outcomes);
         self::assertSame(1, $this->intScalar("SELECT count(*) FROM import_runs WHERE origin = 'api'"));
+    }
+
+    /**
+     * `php -S` ends a request after max_execution_time seconds of CPU time (30 unless set), far
+     * less than a 200,000-row preview or apply needs on a slow host. Under a 1-second limit, a
+     * file that takes several seconds must still preview and apply.
+     */
+    public function testAnImportMayRunLongerThanTheExecutionTimeLimit(): void
+    {
+        $this->startServer(['-d', 'max_execution_time=1']);
+        $file = $this->temporaryFile('');
+        $out = fopen($file, 'wb');
+        self::assertNotFalse($out);
+        (new EnrolmentCsvGenerator())->write($out, self::LONG_IMPORT_ROWS, false, 1);
+        fclose($out);
+
+        [$status, $headers, $body] = $this->curl(['--max-time', '600', '-F', 'file=@' . $file, '/api/imports']);
+        self::assertSame(201, $status, $body);
+        self::assertStringContainsString('content-type: application/json; charset=utf-8', $headers);
+        $preview = self::decode($body);
+        self::assertSame(self::LONG_IMPORT_ROWS, $preview['total_rows']);
+        self::assertIsString($preview['id']);
+
+        [$status, , $body] = $this->curl([
+            '--max-time', '600', '-H', 'Content-Type: application/json', '--data-binary', self::tokenBody($preview),
+            '/api/imports/' . $preview['id'] . '/apply',
+        ]);
+        self::assertSame(200, $status, $body);
+        self::assertSame(self::LONG_IMPORT_ROWS, $this->intScalar('SELECT count(*) FROM enrolments'));
     }
 
     /**
