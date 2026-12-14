@@ -127,9 +127,9 @@ final class InFileRulesTest extends TestCase
         );
         self::assertNull($rows[2]->message);
         self::assertSame(['field' => 'role', 'from' => null, 'to' => 'student'], $rows[2]->changes[0]->toArray());
-        self::assertSame(['first_name', 'last_name'], array_map(
+        self::assertSame(['first_name', 'last_name', 'person_source_updated_at'], array_map(
             static fn ($change): string => $change->field,
-            array_slice($rows[2]->changes, -2),
+            array_slice($rows[2]->changes, -3),
         ));
     }
 

@@ -145,7 +145,7 @@ final class RowClassifierTest extends TestCase
         self::assertSame($changedFields, self::fields($decision->changes));
     }
 
-    public function testPersonWatermarkMovingWithTheEnrolmentIsNotListedAsAChange(): void
+    public function testPersonWatermarkMovingWithTheEnrolmentIsListedToo(): void
     {
         $decision = (new RowClassifier())->classify(
             self::row(['ts' => self::T3]),
@@ -156,7 +156,45 @@ final class RowClassifierTest extends TestCase
 
         self::assertSame(Action::Update, $decision->action);
         self::assertTrue($decision->writesPerson);
-        self::assertSame(['source_updated_at'], self::fields($decision->changes));
+        self::assertSame(['source_updated_at', 'person_source_updated_at'], self::fields($decision->changes));
+    }
+
+    public function testNewNamesWithANewerRowListTheMovingPersonWatermark(): void
+    {
+        $decision = (new RowClassifier())->classify(
+            self::row(['first' => 'Anna']),
+            true,
+            self::enrolment([]),
+            new StoredPerson('Ana', 'Smith', self::T1),
+        );
+
+        self::assertSame(Action::Update, $decision->action);
+        self::assertFalse($decision->writesEnrolment);
+        self::assertEquals([
+            new Change('first_name', 'Ana', 'Anna'),
+            new Change('person_source_updated_at', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'),
+        ], $decision->changes);
+    }
+
+    public function testUpdateThatKeepsNewerNamesStillListsTheEnrolmentWatermark(): void
+    {
+        $decision = (new RowClassifier())->classify(
+            self::row(['ts' => self::T2, 'first' => 'Anna']),
+            true,
+            self::enrolment(['ts' => self::T1]),
+            new StoredPerson('Ana', 'Smith', self::T3),
+        );
+
+        self::assertSame(Action::Update, $decision->action);
+        self::assertFalse($decision->writesPerson);
+        self::assertEquals(
+            [new Change('source_updated_at', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')],
+            $decision->changes,
+        );
+        self::assertSame(
+            'names not changed: the database has newer names (source_updated_at 2026-01-03T00:00:00Z)',
+            $decision->message,
+        );
     }
 
     public function testNewPersonGetsNamesOnCreate(): void
@@ -166,7 +204,8 @@ final class RowClassifierTest extends TestCase
         self::assertSame(Action::Create, $decision->action);
         self::assertTrue($decision->writesPerson);
         self::assertSame(
-            ['role', 'starts_at', 'ends_at', 'status', 'source_updated_at', 'first_name', 'last_name'],
+            ['role', 'starts_at', 'ends_at', 'status', 'source_updated_at', 'first_name', 'last_name',
+                'person_source_updated_at'],
             self::fields($decision->changes),
         );
     }

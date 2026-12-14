@@ -38,6 +38,13 @@ final class RowClassifier
             && $person->sourceUpdatedAt > $row->sourceUpdatedAt;
         $writesPerson = $isNameSource && !$namesStale
             && ($person === null || $personChanges !== [] || $row->sourceUpdatedAt > $person->sourceUpdatedAt);
+        if ($writesPerson && $person?->sourceUpdatedAt !== $row->sourceUpdatedAt) {
+            $personChanges[] = new Change(
+                'person_source_updated_at',
+                self::iso($person?->sourceUpdatedAt),
+                Timestamp::toIso($row->sourceUpdatedAt),
+            );
+        }
         $namesKept = $namesStale ? sprintf(
             'names not changed: the database has newer names (source_updated_at %s)',
             Timestamp::toIso($person->sourceUpdatedAt),
@@ -72,15 +79,6 @@ final class RowClassifier
 
         if ($writesEnrolment || $writesPerson) {
             $changes = [...$enrolmentChanges, ...($writesPerson ? $personChanges : [])];
-            // The person's watermark moving along with the enrolment's is bookkeeping, not news.
-            // Only list it when it is the sole reason for the update.
-            if ($writesPerson && !$writesEnrolment && $personChanges === [] && $person !== null) {
-                $changes[] = new Change(
-                    'person_source_updated_at',
-                    Timestamp::toIso($person->sourceUpdatedAt),
-                    Timestamp::toIso($row->sourceUpdatedAt),
-                );
-            }
 
             return new Decision(Action::Update, Reason::Ok, $namesKept, $changes, $writesEnrolment, $writesPerson);
         }

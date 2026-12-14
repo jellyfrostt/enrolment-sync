@@ -75,6 +75,7 @@ final class DatabaseRulesTest extends IntegrationTestCase
         self::assertSame([
             ['field' => 'ends_at', 'from' => '2026-11-01T04:00:00Z', 'to' => '2026-12-01T04:00:00Z'],
             ['field' => 'source_updated_at', 'from' => '2026-02-09T19:00:00Z', 'to' => '2026-02-10T19:00:00Z'],
+            ['field' => 'person_source_updated_at', 'from' => '2026-02-09T19:00:00Z', 'to' => '2026-02-10T19:00:00Z'],
         ], array_map(static fn ($change): array => $change->toArray(), $row->changes));
     }
 
@@ -165,6 +166,26 @@ final class DatabaseRulesTest extends IntegrationTestCase
 
         self::assertSame(['1 unchanged ok', '2 create ok'], $sink->summary());
         self::assertSame('Stored', $this->scalar('SELECT first_name FROM people'));
+    }
+
+    public function testUpdateThatKeepsNewerStoredNamesShowsTheEnrolmentChange(): void
+    {
+        $this->apply(CsvBuilder::csv([
+            ['course_code' => 'A', 'first_name' => 'Old', 'source_updated_at' => '2026-02-03T08:00:00'],
+            ['course_code' => 'B', 'first_name' => 'Old', 'source_updated_at' => '2026-02-05T08:00:00'],
+        ]));
+
+        $row = $this->preview(CsvBuilder::csv([
+            ['course_code' => 'A', 'first_name' => 'New', 'source_updated_at' => '2026-02-04T08:00:00'],
+            ['course_code' => 'B', 'first_name' => 'Old', 'source_updated_at' => '2026-02-02T08:00:00'],
+        ]))->rows[0];
+
+        self::assertSame([Action::Update, 'names not changed: the database has newer names'
+            . ' (source_updated_at 2026-02-04T19:00:00Z)'], [$row->action, $row->message]);
+        self::assertSame(
+            [['field' => 'source_updated_at', 'from' => '2026-02-02T19:00:00Z', 'to' => '2026-02-03T19:00:00Z']],
+            array_map(static fn ($change): array => $change->toArray(), $row->changes),
+        );
     }
 
     public function testEmailsThatDifferOnlyInCaseAreOnePerson(): void
