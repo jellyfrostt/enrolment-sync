@@ -24,6 +24,7 @@ use EnrolmentSync\Validation\ValidRow;
 final class Planner
 {
     public const int CHUNK_SIZE = 500;
+    /** Flush even with fewer winners, so a long run of skipped rows cannot grow the buffer without limit. */
     private const int MAX_BUFFERED_ROWS = 2000;
 
     /**

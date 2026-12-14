@@ -23,8 +23,10 @@ use PDOException;
 /**
  * The one entry point the CLI, HTTP API and MCP server use (ARCHITECTURE §1, §6).
  *
- * Both operations read the file twice (InFileIndex, then Planner) and stream every
- * classified row to a RowSink in file order; neither keeps the rows in memory.
+ * Both operations read the file once to hash it and take a private copy (CsvFile), then make
+ * two passes over that copy (InFileIndex, then Planner), and stream every classified row to a
+ * RowSink in file order; neither keeps the rows in memory. Apply plans everything first and
+ * writes afterwards (PlannedWrites, ChangeWriter).
  */
 final class ImportService
 {
