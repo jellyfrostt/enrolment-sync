@@ -31,6 +31,8 @@ final class Email
      */
     public static function problem(string $email, string $asWritten): ?string
     {
+        $domain = substr($email, (int) strrpos($email, '@') + 1);
+        $topLevel = substr($domain, (int) strrpos($domain, '.') + 1);
         $why = match (true) {
             preg_match('/[\s\p{Z}]/u', $email) === 1, Text::hasControlCharacters($email)
                 => 'contains whitespace or control characters',
@@ -38,7 +40,10 @@ final class Email
             strpbrk($email, '<>;,') !== false => 'contains one of < > ; ,',
             substr_count($email, '@') !== 1 => 'must contain exactly one "@"',
             str_ends_with($email, '.') => 'ends with a dot',
-            !str_contains(substr($email, (int) strpos($email, '@')), '.') => 'domain has no dot',
+            str_starts_with($domain, '[') => 'has an IP address instead of a domain name',
+            !str_contains($domain, '.') => 'domain has no dot',
+            mb_strlen($topLevel) < 2
+                => sprintf('top-level domain %s is shorter than 2 characters', Text::quote($topLevel)),
             !self::isValidAscii($email) => 'is not a valid address',
             default => null,
         };

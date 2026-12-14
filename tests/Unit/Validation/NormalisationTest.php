@@ -46,6 +46,8 @@ final class NormalisationTest extends TestCase
         yield 'no-break space' => ["\u{00A0}a@b.nz", 'a@b.nz'];
         yield 'punycode domain decoded' => ['Jo@XN--BCHER-KVA.example', 'jo@bücher.example'];
         yield 'unicode domain kept' => ['jo@Bücher.example', 'jo@bücher.example'];
+        yield 'two-letter top-level domain' => ['u@example.nz', 'u@example.nz'];
+        yield 'unicode top-level domain' => ['u@example.рф', 'u@example.рф'];
         yield 'NFD composed to NFC' => ["jos\u{0065}\u{0301}@example.com", "jos\u{00E9}@example.com"];
     }
 
@@ -74,6 +76,9 @@ final class NormalisationTest extends TestCase
         yield 'control character' => ["john\x01@example.com", 'control'];
         yield 'C1 control character' => ["john\u{0081}@example.com", 'control'];
         yield 'empty local part' => ['@example.com', 'not a valid address'];
+        yield 'IPv4 literal domain' => ['u@[127.0.0.1]', 'IP address'];
+        yield 'IPv6 literal domain' => ['u@[IPv6:2001:db8::1]', 'IP address'];
+        yield 'one-letter top-level domain' => ['u@example.c', 'top-level domain "c" is shorter than 2 characters'];
     }
 
     #[DataProvider('invalidEmails')]
