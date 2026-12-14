@@ -19,6 +19,8 @@ final readonly class Config
         public string $storageDir,
         public int $importLockTimeoutSeconds,
         public int $previewTokenTtlSeconds,
+        /** How far source_updated_at may lie after the import's start (clock skew allowance). */
+        public int $maxFutureSkewSeconds,
     ) {
     }
 
@@ -54,6 +56,7 @@ final readonly class Config
             $value('STORAGE_DIR') === '' ? 'var' : $value('STORAGE_DIR'),
             self::integer($env, 'IMPORT_LOCK_TIMEOUT', 10, 0),
             self::integer($env, 'PREVIEW_TOKEN_TTL', 1800, 1),
+            self::integer($env, 'MAX_FUTURE_SKEW', 86400, 0),
         );
     }
 

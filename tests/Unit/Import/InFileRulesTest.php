@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace EnrolmentSync\Tests\Unit\Import;
 
+use DateTimeImmutable;
 use EnrolmentSync\Csv\CsvFile;
 use EnrolmentSync\Import\EmptyStoredState;
 use EnrolmentSync\Import\InFileIndex;
@@ -144,7 +145,7 @@ final class InFileRulesTest extends TestCase
             ['course_code' => 'E', 'source_updated_at' => '2026-02-20T00:00:00', 'ends_at' => 'never'],
         ])));
 
-        $index = InFileIndex::build($file, new RowValidator());
+        $index = InFileIndex::build($file, self::validator());
 
         self::assertSame([false, true, false, false, false, false, false], array_map(
             static fn (int $line): bool => $index->isNameSource('a@example.com', $line),
@@ -162,19 +163,24 @@ final class InFileRulesTest extends TestCase
             ['email' => '', 'course_code' => 'MATH1'],
         ])));
 
-        $index = InFileIndex::build($file, new RowValidator());
+        $index = InFileIndex::build($file, self::validator());
 
         self::assertTrue($index->mentions('typo@example.com', 'BIO150'));
         self::assertTrue($index->mentions('valid@example.com', 'CS101'));
         self::assertFalse($index->mentions('valid@example.com', 'BIO150'));
     }
 
+    private static function validator(): RowValidator
+    {
+        return new RowValidator(new DateTimeImmutable('2026-12-14T00:00:00Z'));
+    }
+
     private function plan(string $csv): CollectingSink
     {
         $file = CsvFile::open($this->temporaryFile($csv));
         $sink = new CollectingSink();
-        $index = InFileIndex::build($file, new RowValidator());
-        (new Planner())->plan($file, $index, new EmptyStoredState(), null, $sink);
+        $index = InFileIndex::build($file, self::validator());
+        (new Planner(self::validator()))->plan($file, $index, new EmptyStoredState(), null, $sink);
 
         return $sink;
     }

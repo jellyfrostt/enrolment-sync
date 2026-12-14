@@ -4,23 +4,37 @@ declare(strict_types=1);
 
 namespace EnrolmentSync\Validation;
 
+use DateTimeImmutable;
 use EnrolmentSync\Csv\ColumnMap;
 use EnrolmentSync\Csv\CsvRecord;
 use EnrolmentSync\Domain\Reason;
+use EnrolmentSync\Domain\Timestamp;
 
 /**
  * Validates and normalises one record on its own (ARCHITECTURE §3). Stateless.
  *
  * Every problem in the row is collected; the row's single reason is the most important one:
  * missing_field > invalid_email > bad_date > ends_before_start.
+ *
+ * source_updated_at may not lie more than $maxFutureSkewSeconds after $now: a future watermark
+ * would make every later correction of the enrolment stale. One import builds one validator,
+ * so both planner passes judge a row against the same "now".
  */
 final class RowValidator
 {
     public const array ROLES = ['student', 'teacher', 'assistant'];
     public const array STATUSES = ['active', 'suspended'];
+    public const int DEFAULT_MAX_FUTURE_SKEW_SECONDS = 86_400;
 
-    public function __construct(private readonly DateTimeParser $dates = new DateTimeParser())
-    {
+    /** Latest acceptable source_updated_at, UTC microseconds. */
+    private readonly int $latestSourceUpdatedAt;
+
+    public function __construct(
+        DateTimeImmutable $now,
+        int $maxFutureSkewSeconds = self::DEFAULT_MAX_FUTURE_SKEW_SECONDS,
+        private readonly DateTimeParser $dates = new DateTimeParser(),
+    ) {
+        $this->latestSourceUpdatedAt = Timestamp::fromDateTime($now) + $maxFutureSkewSeconds * 1_000_000;
     }
 
     public function validate(CsvRecord $record, ColumnMap $columns): ValidRow|Rejection
@@ -88,6 +102,14 @@ final class RowValidator
             } catch (InvalidDateTime $e) {
                 $problem(Reason::BadDate, sprintf('%s "%s" %s', $column, $raw, $e->getMessage()));
             }
+        }
+        if (isset($times['source_updated_at']) && $times['source_updated_at'] > $this->latestSourceUpdatedAt) {
+            $problem(Reason::BadDate, sprintf(
+                'source_updated_at "%s" is in the future (later than %s)',
+                Text::trim($value('source_updated_at')),
+                Timestamp::toIso($this->latestSourceUpdatedAt),
+            ));
+            unset($times['source_updated_at']);
         }
         if (isset($times['starts_at'], $times['ends_at']) && $times['ends_at'] < $times['starts_at']) {
             $problem(Reason::EndsBeforeStart, sprintf(

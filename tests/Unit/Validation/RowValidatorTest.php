@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace EnrolmentSync\Tests\Unit\Validation;
 
+use DateTimeImmutable;
 use EnrolmentSync\Csv\ColumnMap;
 use EnrolmentSync\Csv\CsvRecord;
 use EnrolmentSync\Domain\Reason;
@@ -20,6 +21,9 @@ final class RowValidatorTest extends TestCase
         'email', 'first_name', 'last_name', 'course_code', 'role',
         'starts_at', 'ends_at', 'status', 'source_updated_at', 'notes',
     ];
+
+    /** The import's "now"; source_updated_at may be at most 24 hours later. */
+    private const string NOW = '2026-12-14T10:00:00Z';
 
     private const array GOOD = [
         'email' => ' Jane.Doe@Example.com ',
@@ -124,6 +128,72 @@ final class RowValidatorTest extends TestCase
         self::assertCount($messageCount, $rejection->messages);
     }
 
+    /**
+     * @return iterable<string, array{string, ?string}>
+     */
+    public static function sourceUpdatedAtAroundNow(): iterable
+    {
+        yield 'now' => ['2026-12-14T10:00:00Z', null];
+        yield 'now + 23 hours' => ['2026-12-15T09:00:00Z', null];
+        yield 'now + 24 hours exactly' => ['2026-12-15T10:00:00Z', null];
+        yield 'now + 24 hours + 1 microsecond' => ['2026-12-15T10:00:00.000001Z', 'is in the future'];
+        yield 'now + 25 hours' => ['2026-12-15T11:00:00Z', 'is in the future (later than 2026-12-15T10:00:00Z)'];
+        yield 'now + 25 hours in local time' => ['2026-12-16T00:00:00', 'is in the future'];
+        yield 'far future' => ['2099-01-01T00:00:00', 'source_updated_at "2099-01-01T00:00:00" is in the future'];
+    }
+
+    #[DataProvider('sourceUpdatedAtAroundNow')]
+    public function testSourceUpdatedAtMayNotBeInTheFuture(string $sourceUpdatedAt, ?string $problem): void
+    {
+        $result = $this->validate(['source_updated_at' => $sourceUpdatedAt] + self::GOOD);
+
+        if ($problem === null) {
+            self::assertInstanceOf(ValidRow::class, $result);
+        } else {
+            self::assertInstanceOf(Rejection::class, $result);
+            self::assertSame(Reason::BadDate, $result->reason);
+            self::assertStringContainsString($problem, $result->message());
+        }
+    }
+
+    public function testFutureStartAndEndAreFine(): void
+    {
+        $row = $this->validate(['starts_at' => '2030-01-01', 'ends_at' => '2099-12-31'] + self::GOOD);
+
+        self::assertInstanceOf(ValidRow::class, $row);
+    }
+
+    public function testTheFutureSkewIsConfigurable(): void
+    {
+        $validator = new RowValidator(new DateTimeImmutable(self::NOW), maxFutureSkewSeconds: 0);
+
+        $result = $this->validate(['source_updated_at' => '2026-12-14T10:00:01Z'] + self::GOOD, $validator);
+
+        self::assertInstanceOf(Rejection::class, $result);
+        self::assertSame(Reason::BadDate, $result->reason);
+    }
+
+    public function testMissingFieldStillWinsOverAFutureSourceUpdatedAt(): void
+    {
+        $rejection = $this->validate(['source_updated_at' => '2099-01-01T00:00:00', 'status' => ''] + self::GOOD);
+
+        self::assertInstanceOf(Rejection::class, $rejection);
+        self::assertSame(Reason::MissingField, $rejection->reason);
+        self::assertSame([
+            'status is empty',
+            'source_updated_at "2099-01-01T00:00:00" is in the future (later than 2026-12-15T10:00:00Z)',
+        ], $rejection->messages);
+    }
+
+    public function testImplausibleYearIsBadDate(): void
+    {
+        $rejection = $this->validate(['starts_at' => '0001-01-01'] + self::GOOD);
+
+        self::assertInstanceOf(Rejection::class, $rejection);
+        self::assertSame(Reason::BadDate, $rejection->reason);
+        self::assertSame('starts_at "0001-01-01" is outside the plausible range 1970-2100', $rejection->message());
+    }
+
     public function testEndsBeforeStartIsOnlyCheckedWhenBothDatesParse(): void
     {
         $rejection = $this->validate(['starts_at' => 'garbage', 'ends_at' => '1999-01-01'] + self::GOOD);
@@ -184,15 +254,18 @@ final class RowValidatorTest extends TestCase
     /**
      * @param array<string, string> $fields
      */
-    private function validate(array $fields): ValidRow|Rejection
+    private function validate(array $fields, ?RowValidator $validator = null): ValidRow|Rejection
     {
         $values = array_map(static fn (string $column): string => $fields[$column], self::HEADER);
 
-        return $this->validator()->validate(new CsvRecord(1, 2, $values), ColumnMap::fromHeader(self::HEADER));
+        return ($validator ?? $this->validator())->validate(
+            new CsvRecord(1, 2, $values),
+            ColumnMap::fromHeader(self::HEADER),
+        );
     }
 
     private function validator(): RowValidator
     {
-        return new RowValidator();
+        return new RowValidator(new DateTimeImmutable(self::NOW));
     }
 }

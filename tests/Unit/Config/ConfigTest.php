@@ -24,6 +24,7 @@ final class ConfigTest extends TestCase
         self::assertSame('var', $config->storageDir);
         self::assertSame(10, $config->importLockTimeoutSeconds);
         self::assertSame(1800, $config->previewTokenTtlSeconds);
+        self::assertSame(86400, $config->maxFutureSkewSeconds);
     }
 
     public function testReadsOverrides(): void
@@ -34,6 +35,7 @@ final class ConfigTest extends TestCase
             'STORAGE_DIR' => '/data',
             'IMPORT_LOCK_TIMEOUT' => '0',
             'PREVIEW_TOKEN_TTL' => '60',
+            'MAX_FUTURE_SKEW' => '0',
         ]);
 
         self::assertSame(6543, $config->database->port);
@@ -41,6 +43,7 @@ final class ConfigTest extends TestCase
         self::assertSame('/data', $config->storageDir);
         self::assertSame(0, $config->importLockTimeoutSeconds);
         self::assertSame(60, $config->previewTokenTtlSeconds);
+        self::assertSame(0, $config->maxFutureSkewSeconds);
     }
 
     public function testMissingDatabaseSettingsAreNamed(): void
@@ -60,6 +63,7 @@ final class ConfigTest extends TestCase
         yield 'port zero' => ['DB_PORT', '0'];
         yield 'negative timeout' => ['IMPORT_LOCK_TIMEOUT', '-1'];
         yield 'ttl zero' => ['PREVIEW_TOKEN_TTL', '0'];
+        yield 'negative future skew' => ['MAX_FUTURE_SKEW', '-5'];
     }
 
     #[DataProvider('badIntegers')]

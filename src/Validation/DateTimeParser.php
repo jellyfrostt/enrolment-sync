@@ -15,6 +15,9 @@ use DateTimeZone;
  * - a time inside the autumn fall-back hour exists twice and resolves to the earlier
  *   instant (daylight time, +13:00).
  * An explicit "Z" or "+HH:MM" / "+HHMM" offset is unambiguous and honoured as given.
+ *
+ * Instants outside [1970-01-01T00:00:00Z, 2100-01-01T00:00:00Z) are rejected as implausible:
+ * exports write 0001-01-01 or 9999-12-31 for "unknown", and two-digit years become year 0026.
  */
 final class DateTimeParser
 {
@@ -22,6 +25,9 @@ final class DateTimeParser
         . '(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?([Zz]|[+-]\d{2}:?\d{2})?)?$/';
 
     private const string WALL_CLOCK = 'Y-m-d H:i:s';
+
+    /** 2100-01-01T00:00:00Z in microseconds; the plausible range ends just before it. */
+    private const int PLAUSIBLE_END = 4_102_444_800_000_000;
 
     private readonly DateTimeZone $localZone;
 
@@ -54,7 +60,12 @@ final class DateTimeParser
             ? $this->localSeconds($wallClock)
             : $this->offsetSeconds($wallClock, $m[8]);
 
-        return $seconds * 1_000_000 + $micros;
+        $instant = $seconds * 1_000_000 + $micros;
+        if ($instant < 0 || $instant >= self::PLAUSIBLE_END) {
+            throw new InvalidDateTime('is outside the plausible range 1970-2100');
+        }
+
+        return $instant;
     }
 
     private function offsetSeconds(string $wallClock, string $offset): int

@@ -36,7 +36,8 @@ final class DateTimeParserTest extends TestCase
         yield 'start of the repeated hour is NZDT' => ['2026-04-05T02:00:00', '2026-04-04T13:00:00Z'];
         yield 'after the repeated hour is NZST' => ['2026-04-05T03:00:00', '2026-04-04T15:00:00Z'];
         yield 'leap day' => ['2028-02-29T00:00:00', '2028-02-28T11:00:00Z'];
-        yield 'before 1970' => ['1969-12-31T23:59:59.5Z', '1969-12-31T23:59:59.500000Z'];
+        yield 'first plausible instant' => ['1970-01-01T00:00:00Z', '1970-01-01T00:00:00Z'];
+        yield 'last plausible instant' => ['2099-12-31T23:59:59.999999Z', '2099-12-31T23:59:59.999999Z'];
     }
 
     #[DataProvider('validValues')]
@@ -68,6 +69,12 @@ final class DateTimeParserTest extends TestCase
         yield 'impossible offset' => ['2026-03-01T09:00:00+15:00', 'offset'];
         yield 'trailing text' => ['2026-03-01T09:00:00 NZDT', 'ISO-8601'];
         yield 'year zero' => ['0000-01-01', 'calendar date'];
+        yield 'year 0001 placeholder' => ['0001-01-01', 'outside the plausible range 1970-2100'];
+        yield 'year 9999 placeholder' => ['9999-12-31', 'outside the plausible range'];
+        yield 'two-digit year' => ['0026-03-01T09:00:00', 'outside the plausible range'];
+        yield 'just before 1970' => ['1969-12-31T23:59:59Z', 'outside the plausible range'];
+        yield 'local midnight 1970 is still 1969 in UTC' => ['1970-01-01T00:00:00', 'outside the plausible range'];
+        yield 'year 2100' => ['2100-01-01T00:00:00Z', 'outside the plausible range'];
     }
 
     #[DataProvider('invalidValues')]

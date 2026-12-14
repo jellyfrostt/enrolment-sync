@@ -26,8 +26,11 @@ final class Planner
     public const int CHUNK_SIZE = 500;
     private const int MAX_BUFFERED_ROWS = 2000;
 
+    /**
+     * @param RowValidator $validator the same validator (same "now") that built the InFileIndex
+     */
     public function __construct(
-        private readonly RowValidator $validator = new RowValidator(),
+        private readonly RowValidator $validator,
         private readonly RowClassifier $classifier = new RowClassifier(),
     ) {
     }
