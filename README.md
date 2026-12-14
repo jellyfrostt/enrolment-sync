@@ -1,39 +1,38 @@
 # Enrolment Sync
 
-Loads enrolment CSV exports from the student information system into PostgreSQL. You can import
-a file from a web UI, a CLI, an HTTP API or an MCP server, and all four run the same import core.
-Every import follows the same steps: **upload, parse, validate, preview what would change, apply.**
+Loads enrolment CSV exports from the student information system into PostgreSQL. The web UI, CLI,
+HTTP API and MCP server share one import core: upload, parse, validate, preview what would change,
+apply.
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the exact rules the code follows (input format,
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the rules the code follows (input format,
   validation, classification, concurrency, schema, interfaces).
-- [`DECISIONS.md`](DECISIONS.md): every point where the brief was ambiguous, what I chose and why.
-- [`AI_USAGE.md`](AI_USAGE.md): where AI tools helped, and where they were wrong.
+- [`DECISIONS.md`](DECISIONS.md): what I chose where the brief was ambiguous, and why.
+- [`AI_USAGE.md`](AI_USAGE.md): where AI tools helped and where they were wrong.
 
 ## Quick start
 
-Requirements: Docker with Compose v2. Nothing else is needed on the host.
+Requires only Docker with Compose v2.
 
 ```sh
 docker compose up
 ```
 
-This starts three services:
-
 | service | what it is | URL |
 |---|---|---|
 | `db` | PostgreSQL 16 (databases `sync`, plus `sync_test` for the tests) | `localhost:5432` |
-| `api` | PHP 8.4 HTTP API. It runs `composer install` and `create-schema` on start | <http://localhost:8080/api/health> |
+| `api` | PHP 8.4 HTTP API; runs `composer install` and `create-schema` on start | <http://localhost:8080/api/health> |
 | `web` | React + TypeScript UI (Vite dev server, proxies `/api` to `api`) | <http://localhost:5173> |
 
-The first start installs dependencies and takes a minute or two. Open <http://localhost:5173>,
-upload `sample/enrolments_sample.csv`, review the preview, and apply it.
+The first start installs dependencies (a minute or two). Then open <http://localhost:5173>,
+upload `sample/enrolments_sample.csv`, review the preview and apply it.
 
-Settings come from environment variables. To change one, copy `.env.example` to `.env` and edit
-it (see [Configuration](#configuration)).
+Settings are environment variables; to change them, copy `.env.example` to `.env` and edit it
+(see [Configuration](#configuration)).
 
 ## Using the CLI
 
-The CLI runs inside the `api` container, where PHP is configured with `memory_limit=128M`:
+The CLI runs in the `api` container (PHP `memory_limit=128M`). Paths are relative to the
+repository root, mounted at `/app`.
 
 ```sh
 # Create the schema (idempotent; the api service already does this on start)
@@ -49,25 +48,21 @@ docker compose exec api php bin/sync import --file sample/enrolments_sample.csv 
 docker compose exec api php bin/sync import --file sample/enrolments_sample.csv
 ```
 
-Paths are relative to the repository root, which is mounted at `/app` in the container.
-
 `--format=json` prints exactly the brief's shape, one object per data row in file order:
 
 ```json
 {"rows":[{"line":1,"action":"create","reason":"ok"},{"line":2,"action":"create","reason":"ok"}]}
 ```
 
-`--format=text` (the default) prints a summary, then every row that needs attention with its
-message, then the enrolments that applying would remove. Reports go to stdout; errors and warnings
-go to stderr.
+`--format=text` (the default) prints a summary, the rows needing attention with their messages,
+and the enrolments that applying would remove. Reports go to stdout; errors and warnings to stderr.
 
-`--rejects` writes every skipped and conflicting row with its original values, plus `_line`,
-`_reason`, `_message` and similar columns, so the rows can be fixed in a spreadsheet and the file
-imported again.
+`--rejects` writes every skipped and conflicting row with its original values plus `_line`,
+`_reason`, `_message` and similar columns, ready to fix in a spreadsheet and re-import.
 
 | exit code | meaning |
 |---|---|
-| 0 | the import ran (rejected rows are reported, they are not a failure) |
+| 0 | the import ran (rejected rows are reported, not a failure) |
 | 2 | invalid arguments or configuration |
 | 3 | file problem: missing, unreadable, empty, malformed CSV, missing column, or nothing that can be applied |
 | 4 | database error |
@@ -76,7 +71,7 @@ imported again.
 
 ## HTTP API
 
-The UI uses these endpoints. Request and response types are in
+Endpoints used by the UI; request and response types are in
 [ARCHITECTURE §9](docs/ARCHITECTURE.md#9-http-api-json-api-prefix).
 
 | method and path | purpose |
@@ -93,20 +88,19 @@ The UI uses these endpoints. Request and response types are in
 curl -F file=@sample/enrolments_sample.csv http://localhost:8080/api/imports
 ```
 
-Apply needs the token from the preview. It is refused (409) if the database changed after the
-preview, so what you reviewed is what gets written. The API has no authentication: it is meant for
-local or trusted use (see DECISIONS.md 7.3).
+Apply needs the preview's token and is refused (409) if the database changed since the preview, so
+what you reviewed is what gets written.
 
 ## MCP server (optional part of the brief)
 
 `bin/mcp` is an MCP server over stdio with two tools:
 
 - `preview_import {file_path}`: counts, removals, the rows that need attention, and a token;
-- `apply_import {file_path, token}`: applies only with a token from `preview_import` for the
-  same file content, while the database is unchanged since the preview.
+- `apply_import {file_path, token}`: applies only with a `preview_import` token for the same file
+  content, and only if the database is unchanged since then.
 
-The server reads files only inside `MCP_FILE_ROOT` (the repository root in the container).
-To use it from an MCP client such as Claude Code, add this to `.mcp.json`:
+It reads files only inside `MCP_FILE_ROOT` (the repository root in the container). For an MCP
+client such as Claude Code, add to `.mcp.json`:
 
 ```json
 {
@@ -120,7 +114,7 @@ To use it from an MCP client such as Claude Code, add this to `.mcp.json`:
 }
 ```
 
-To run it on a host with PHP 8.4 instead:
+Or run it on a host with PHP 8.4:
 
 ```sh
 DB_HOST=127.0.0.1 DB_NAME=sync DB_USER=sync DB_PASSWORD=sync APP_SECRET=change-me \
@@ -144,26 +138,21 @@ docker compose exec web npm run typecheck
 docker compose exec web npm test
 ```
 
-`.github/workflows/ci.yml` runs all of these, plus the production build of the UI, on every push
-and pull request.
+`.github/workflows/ci.yml` runs all of these, plus the UI production build, on every push and pull
+request.
 
-The tests cover each rule in the brief and the cases around it:
-- validation and normalisation of every field, including Pacific/Auckland daylight saving;
-- in-file duplicates and role conflicts;
-- staleness against the database;
-- idempotency (a second import changes nothing);
-- two concurrent imports of different files;
-- a failed apply rolling back completely;
-- encodings and malformed CSV;
-- CLI exit codes and the exact JSON;
-- the HTTP API and the MCP server end to end, and that the API's preview equals the CLI's dry run
-  for the same file.
+The tests cover each rule in the brief and its edge cases: validation and normalisation of every
+field (including Pacific/Auckland daylight saving), in-file duplicates and role conflicts,
+staleness against the database, idempotency, two concurrent imports of different files, full
+rollback of a failed apply, encodings and malformed CSV, CLI exit codes and the exact JSON, and the
+HTTP API and MCP server end to end, with the API's preview checked against the CLI's dry run for
+the same file.
 
 ## Configuration
 
 | variable | default | meaning |
 |---|---|---|
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | compose: `db`, `5432`, `sync`, `sync`, `sync` | PostgreSQL connection. Required outside compose |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | compose: `db`, `5432`, `sync`, `sync`, `sync` | PostgreSQL connection; required outside compose |
 | `APP_SECRET` | compose: a development value | signs preview tokens. **Set your own outside development** |
 | `PREVIEW_TOKEN_TTL` | `1800` | seconds a preview token stays valid |
 | `IMPORT_LOCK_TIMEOUT` | `10` | seconds an apply waits for another running import (0 = do not wait) |
@@ -172,33 +161,31 @@ The tests cover each rule in the brief and the cases around it:
 | `MCP_FILE_ROOT` | current directory | the only directory the MCP server reads from |
 | `API_PORT`, `WEB_PORT` | `8080`, `5173` | host ports published by compose |
 
-## How it works, in short
+## How it works
 
-- **Streaming, two passes.** Pass 1 builds a compact index of the file: fixed-size hashes of
-  each key, plus which line wins each duplicate group. Pass 2 classifies rows in file order and
-  looks up stored state in batches of 500. No step keeps the whole file in memory: 200k rows peak
-  at about 50 MiB under the 128M limit.
-- **Preview is read-only.** A dry run runs in a read-only transaction and never writes, not even
-  a log row. It works against an empty database or one without a schema.
-- **Apply is one transaction** under a PostgreSQL advisory lock:
-  - the plan is recomputed inside the lock from committed data;
-  - writes are guarded in SQL so an older row can never overwrite a newer one;
-  - the second of two concurrent imports waits, then fails cleanly;
-  - re-applying the same file changes nothing.
-- **The file is the source of truth.** Stored enrolments that the file no longer contains are
-  removed on apply. The preview lists them first. An enrolment is never removed because of a
-  rejected row: a row that still names the same person and course protects it. A file with
-  nothing that can be applied is refused rather than allowed to empty the database.
+- Streaming, two passes. Pass 1 builds a compact index: fixed-size hashes of each key and the
+  winning line of each duplicate group. Pass 2 classifies rows in file order, fetching stored
+  state in batches of 500. The whole file is never in memory: 200k rows peak at 43 to 54 MiB
+  under the 128M limit.
+- Read-only preview. A dry run runs in a read-only transaction and writes nothing, not even a log
+  row. It works on an empty database or one without a schema.
+- One apply transaction under a PostgreSQL advisory lock. The plan is recomputed inside the lock
+  from committed data, and SQL guards stop an older row overwriting a newer one. A second
+  concurrent import waits, then fails cleanly. Re-applying the same file changes nothing.
+- The file is the source of truth. Apply removes stored enrolments the file no longer contains;
+  the preview lists them first. A rejected row never causes a removal: one that still names the
+  same person and course protects the enrolment. A file with nothing that can be applied is
+  refused rather than allowed to empty the database.
 
 ## Known limitations
 
-- The HTTP API has no authentication (DECISIONS.md 7.3). Put it behind the institution's own
-  auth before exposing it beyond a trusted network.
-- Removals are global: a file is assumed to describe all enrolments. Files that each cover only
+- The HTTP API has no authentication (DECISIONS.md 7.3). Put it behind the institution's own auth
+  before exposing it beyond a trusted network.
+- Removals are global: each file is assumed to describe all enrolments. Files that each cover only
   one exporting system would need a scope column (DECISIONS.md 1.1).
 - Uploaded files and preview results under `var/imports/` are not cleaned up automatically.
-- The web UI runs on the Vite dev server, which is fine for this exercise. For production, build it
-  (`npm run build`) and serve it as static files.
+- The web UI runs on the Vite dev server, fine for this exercise. For production, build it
+  (`npm run build`) and serve the static files.
 
 ## Repository layout
 
