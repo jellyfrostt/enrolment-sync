@@ -39,6 +39,8 @@ export interface ImportPreview {
   removals: number;
   /** Rows that were not valid UTF-8 and were read as Windows-1252. */
   windows1252_rows: number;
+  /** Rows imported with a warning: source_updated_at is further in the future than MAX_FUTURE_SKEW. */
+  future_timestamp_rows: number;
   /** Null when the file can be applied; otherwise the error apply will refuse it with (no_valid_rows). */
   apply_refusal: ApiErrorBody['error'] | null;
   token: string;

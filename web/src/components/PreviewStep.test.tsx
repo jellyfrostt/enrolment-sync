@@ -43,6 +43,20 @@ test('warns when rows were read as Windows-1252, and only then', async () => {
   ).toBeInTheDocument();
 });
 
+test('warns when rows have a source_updated_at far in the future, and only then', async () => {
+  fakeApi();
+  renderPreview(makePreview(sampleRows(), { future_timestamp_rows: 2 }));
+  expect(
+    await screen.findByText(/2 rows have a source_updated_at further in the future than the allowed clock skew/),
+  ).toBeInTheDocument();
+});
+
+test('shows no future timestamp warning when every source_updated_at is plausible', async () => {
+  setup();
+  await screen.findByText('Rows 1–50 of 57');
+  expect(screen.queryByText(/in the future/)).not.toBeInTheDocument();
+});
+
 test('shows no encoding warning for a clean UTF-8 file', async () => {
   setup();
   await screen.findByText('Rows 1–50 of 57');

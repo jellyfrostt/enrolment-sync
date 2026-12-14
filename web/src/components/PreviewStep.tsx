@@ -41,6 +41,15 @@ export function PreviewStep({ file, preview, onApplied, onPreviewed, onStartOver
           Check that accented names look right before applying.
         </p>
       )}
+      {preview.future_timestamp_rows > 0 && (
+        <p className="notice" role="status">
+          {preview.future_timestamp_rows === 1
+            ? '1 row has a source_updated_at further in the future than the allowed clock skew.'
+            : `${formatCount(preview.future_timestamp_rows)} rows have a source_updated_at further in the future than the allowed clock skew.`}{' '}
+          They are imported as usual, but a later correction with an earlier timestamp would be
+          skipped as stale. Their messages in the rows below say which rows they are.
+        </p>
+      )}
       <div className="actions">
         <RejectsLink importId={preview.id} count={rejectedCount(preview.counts.actions)} />
         <button type="button" onClick={onStartOver}>
