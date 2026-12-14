@@ -23,8 +23,8 @@ final class ImportApiTest extends HttpTestCase
         self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $preview['id']);
         self::assertSame('/api/imports/' . $preview['id'], $response->headers['Location'] ?? null);
         self::assertSame([
-            'id', 'file_name', 'file_sha256', 'created_at', 'total_rows', 'counts', 'removals',
-            'windows1252_rows', 'apply_refusal', 'token', 'token_expires_at', 'status', 'result',
+            'id', 'file_name', 'file_sha256', 'created_at', 'total_rows', 'counts', 'removals', 'windows1252_rows',
+            'future_timestamp_rows', 'apply_refusal', 'token', 'token_expires_at', 'status', 'result',
         ], array_keys($preview));
         self::assertSame('enrolments_sample.csv', $preview['file_name']);
         self::assertSame(hash_file('sha256', self::SAMPLE), $preview['file_sha256']);
@@ -39,6 +39,7 @@ final class ImportApiTest extends HttpTestCase
         ], $preview['counts']);
         self::assertSame(0, $preview['removals']);
         self::assertSame(0, $preview['windows1252_rows']);
+        self::assertSame(0, $preview['future_timestamp_rows']);
         self::assertNull($preview['apply_refusal']);
         self::assertIsString($preview['token']);
         self::assertSame('2026-12-14T00:30:00+00:00', $preview['token_expires_at']);
@@ -58,6 +59,31 @@ final class ImportApiTest extends HttpTestCase
 
         self::assertSame(201, $response->status, $response->body());
         self::assertSame(1, self::json($response)['windows1252_rows']);
+    }
+
+    public function testPreviewCountsRowsWithAFutureSourceUpdatedAtAndShowsTheWarning(): void
+    {
+        $response = $this->upload(CsvBuilder::csv([
+            ['email' => 'zoe@example.com', 'source_updated_at' => '2027-03-01T08:00:00'],
+            ['email' => 'mei@example.com'],
+        ]));
+
+        self::assertSame(201, $response->status, $response->body());
+        $preview = self::json($response);
+        self::assertSame(1, $preview['future_timestamp_rows']);
+        self::assertSame(
+            ['actions' => ['create' => 2, 'update' => 0, 'unchanged' => 0, 'skip' => 0, 'conflict' => 0]],
+            array_intersect_key((array) $preview['counts'], ['actions' => true]),
+        );
+        self::assertIsString($preview['id']);
+        $rows = self::json($this->get('/api/imports/' . $preview['id'] . '/rows'))['rows'] ?? null;
+        self::assertIsArray($rows);
+        self::assertIsArray($rows[0]);
+        self::assertIsString($rows[0]['message'] ?? null);
+        self::assertStringStartsWith(
+            'source_updated_at "2027-03-01T08:00:00" is more than 24 hours in the future',
+            $rows[0]['message'],
+        );
     }
 
     public function testGetReturnsTheSamePreview(): void

@@ -162,6 +162,7 @@ final readonly class ImportController
             'counts' => $summary->counts->toArray(),
             'removals' => $summary->removals,
             'windows1252_rows' => $summary->windows1252Rows,
+            'future_timestamp_rows' => $summary->futureTimestampRows,
             'apply_refusal' => $summary->applyRefusalArray(),
             'token' => $summary->token->value,
             'token_expires_at' => $summary->token->expiresAt->format(DATE_ATOM),
