@@ -32,6 +32,22 @@ describe('API client error mapping', () => {
     await expect(getRemovals('abc', 0, 50)).rejects.toMatchObject({ status: 500, code: 'http_500' });
   });
 
+  test('reports a successful response whose body is not JSON as an ApiError', async () => {
+    // What `php -S` sent before the front controller handled fatal errors: 200, text/html.
+    const page = '<br />\n<b>Fatal error</b>:  Maximum execution time of 30 seconds exceeded';
+    mockFetch(() => new Response(page, { status: 200, headers: { 'Content-Type': 'text/html' } }));
+
+    const failure = createImport(new File(['email\n'], 'big.csv')).catch((error: unknown) => error);
+
+    const error = await failure;
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 200,
+      code: 'invalid_response',
+      message: 'The server sent a response that is not JSON (HTTP 200).',
+    });
+  });
+
   test('reports a network failure as status 0', async () => {
     mockFetch(() => Promise.reject(new TypeError('Failed to fetch')));
 

@@ -95,8 +95,17 @@ async function request<T>(url: string, init: RequestInit): Promise<T> {
   if (!response.ok) {
     throw await toApiError(response);
   }
-  // The body is trusted to match the contract in docs/ARCHITECTURE.md section 9.
-  return (await response.json()) as T;
+  // A body that is not JSON at all (say, a PHP error page or a proxy's HTML) is a server fault to
+  // report, not a SyntaxError. JSON is trusted to match the contract in docs/ARCHITECTURE.md section 9.
+  const body = parseJson(await response.text());
+  if (body === undefined) {
+    throw new ApiError(
+      response.status,
+      'invalid_response',
+      `The server sent a response that is not JSON (HTTP ${response.status}).`,
+    );
+  }
+  return body as T;
 }
 
 /** Map a non-2xx response to an ApiError, using the `{error:{code,message}}` body when present. */
