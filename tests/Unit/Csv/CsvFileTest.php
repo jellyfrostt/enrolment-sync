@@ -17,7 +17,8 @@ final class CsvFileTest extends TestCase
 {
     use TemporaryFiles;
 
-    private const string HEADER = 'email,first_name,last_name,course_code,role,starts_at,ends_at,status,source_updated_at';
+    private const string HEADER
+        = 'email,first_name,last_name,course_code,role,starts_at,ends_at,status,source_updated_at';
     private const string ROW = 'a@example.com,Zoë,Doe,CS101,student,2026-03-01,2026-11-01,active,2026-02-01';
 
     public function testReadsTheSampleWithCrlfAndAnExtraColumn(): void
@@ -65,7 +66,8 @@ final class CsvFileTest extends TestCase
 
     public function testWindows1252SpecialCharactersAndUndefinedBytes(): void
     {
-        $bytes = self::HEADER . "\nx@example.com,Ren\xE9e \x80\x81,O\x92Neil,CS101,student,2026-03-01,2026-11-01,active,2026-02-01\n";
+        $bytes = self::HEADER . "\n"
+            . "x@example.com,Ren\xE9e \x80\x81,O\x92Neil,CS101,student,2026-03-01,2026-11-01,active,2026-02-01\n";
 
         $records = $this->records(CsvFile::open($this->temporaryFile($bytes)));
 
@@ -76,7 +78,8 @@ final class CsvFileTest extends TestCase
     public function testMultiByteCharacterAcrossTheProbeChunkBoundaryIsStillUtf8(): void
     {
         $padding = str_repeat('a', 65536 - strlen(self::HEADER . "\n") - 1);
-        $bytes = self::HEADER . "\n" . $padding . 'é' . "@example.com,Jo,Doe,CS101,student,2026-03-01,2026-11-01,active,2026-02-01\n";
+        $bytes = self::HEADER . "\n" . $padding . 'é'
+            . "@example.com,Jo,Doe,CS101,student,2026-03-01,2026-11-01,active,2026-02-01\n";
 
         $file = CsvFile::open($this->temporaryFile($bytes));
 
@@ -113,7 +116,7 @@ final class CsvFileTest extends TestCase
 
         self::assertSame($delimiter, $file->delimiter);
         self::assertCount(9, $records[0]->values);
-        self::assertSame($preamble === '' ? 2 : 3, $records[0]->physicalLine, 'the sep= line counts as a physical line');
+        self::assertSame($preamble === '' ? 2 : 3, $records[0]->physicalLine, 'the sep= line is a physical line');
         self::assertSame(1, $records[0]->line);
     }
 
@@ -185,7 +188,10 @@ final class CsvFileTest extends TestCase
         $this->expectException(CsvFormatException::class);
         $this->expectExceptionMessage('Missing required column(s): role, status.');
 
-        CsvFile::open($this->temporaryFile("email,first_name,last_name,course_code,starts_at,ends_at,source_updated_at\n"));
+        CsvFile::open($this->temporaryFile(
+            "email,first_name,last_name,course_code,starts_at,ends_at,source_updated_at\n",
+        ));
+
     }
 
     public function testTwoColumnsWithTheSameMeaningAreAFileError(): void
