@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sync
+          POSTGRES_PASSWORD: sync
+          POSTGRES_DB: sync_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sync"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_NAME: sync_test
+      DB_USER: sync
+      DB_PASSWORD: sync
+      TEST_DB_NAME: sync_test
+      APP_SECRET: ci-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_pgsql, intl, mbstring
+          # Same limit the brief imposes on imports.
+          ini-values: memory_limit=128M, date.timezone=UTC
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - name: Coding standard (PSR-12)
+        run: vendor/bin/phpcs
+      - name: Static analysis
+        run: vendor/bin/phpstan analyse --memory-limit=512M --no-progress
+      - name: Unit and integration tests
+        run: vendor/bin/phpunit
+      - name: 200,000-row import under memory_limit=128M
+        run: composer test:memory
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
