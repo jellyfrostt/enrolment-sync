@@ -30,6 +30,14 @@ final class CliErrorsTest extends IntegrationTestCase
         yield 'nonexistent file' => [['import', '--file', '/nonexistent.csv', '--dry-run'], 3, 'does not exist'];
         yield 'directory' => [['import', '--file', '/tmp', '--dry-run'], 3, 'is a directory'];
         yield 'device' => [['import', '--file', '/dev/null', '--dry-run'], 3, '"/dev/null" is not a regular file'];
+        yield '--file twice' => [
+            ['import', '--file', 'sample/enrolments_sample.csv', '--file', 'x.csv', '--dry-run'],
+            2,
+            '--file was given more than once',
+        ];
+        yield '--rejects is the input file, which does not exist' => [
+            ['import', '--file', 'missing.csv', '--dry-run', '--rejects=./missing.csv'], 2, 'is the input file',
+        ];
     }
 
     /**
@@ -96,6 +104,35 @@ final class CliErrorsTest extends IntegrationTestCase
         $result = self::runCli(['import', '--file', 'sample/enrolments_sample.csv', '--dry-run'], $env);
 
         $this->assertFailure($result, 2, $message);
+    }
+
+    public function testAMissingFileIsReportedBeforeTheConfiguration(): void
+    {
+        $result = self::runCli(['import', '--file', '/nonexistent.csv', '--dry-run'], ['DB_HOST' => '']);
+
+        $this->assertFailure($result, 3, 'does not exist');
+    }
+
+    public function testRejectsPointingAtTheInputNeverTouchesIt(): void
+    {
+        $csv = CsvBuilder::csv([['email' => 'bad']]);
+        $file = $this->temporaryFile($csv);
+        $sameFile = dirname($file) . '/../' . basename(dirname($file)) . '/' . basename($file);
+
+        $result = self::runCli(['import', '--file', $file, '--dry-run', '--rejects=' . $sameFile]);
+
+        $this->assertFailure($result, 2, 'is the input file');
+        self::assertSame($csv, file_get_contents($file));
+    }
+
+    public function testARejectsFileThatCannotBeWrittenAfterTheImportIsAWarning(): void
+    {
+        $result = self::runCli(['import', '--file', 'sample/enrolments_sample.csv', '--rejects=/dev/full']);
+
+        self::assertSame(0, $result->exitCode, $result->stderr);
+        self::assertStringStartsWith('Import applied', $result->stdout);
+        self::assertStringStartsWith('warning: the import was applied, but the rejects file', $result->stderr);
+        self::assertGreaterThan(0, $this->intScalar('SELECT count(*) FROM enrolments'));
     }
 
     public function testLockedImportExitsWithFive(): void
