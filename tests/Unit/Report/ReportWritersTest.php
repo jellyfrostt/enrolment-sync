@@ -133,6 +133,34 @@ final class ReportWritersTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{int, string}>
+     */
+    public static function windows1252Rows(): iterable
+    {
+        yield 'one' => [1, "Warning: 1 row was not valid UTF-8 and was read as Windows-1252: line 2\n"];
+        yield 'three' => [3, "Warning: 3 rows were not valid UTF-8 and were read as Windows-1252: lines 2, 3, 4\n"];
+        yield 'more than ten' => [
+            12,
+            "Warning: 12 rows were not valid UTF-8 and were read as Windows-1252: "
+            . "lines 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, …\n",
+        ];
+    }
+
+    #[DataProvider('windows1252Rows')]
+    public function testTextReportWarnsAboutRowsReadAsWindows1252(int $rows, string $warning): void
+    {
+        $stream = self::stream();
+        $writer = new TextReportWriter($stream);
+        $writer->accept(self::row(1, Action::Create, Reason::Ok));
+        for ($line = 2; $line < 2 + $rows; $line++) {
+            $writer->accept(self::row($line, Action::Create, Reason::Ok, windows1252: true));
+        }
+        $writer->finish('Dry run of x.csv', new Counts(), 0);
+
+        self::assertStringContainsString("Removals: 0\n" . $warning, self::contents($stream));
+    }
+
+    /**
      * @return iterable<string, array{'json'|'ndjson'|'rejects'|'text'}>
      */
     public static function writers(): iterable
@@ -179,6 +207,7 @@ final class ReportWritersTest extends TestCase
         ?string $message = null,
         array $changes = [],
         array $values = ['a@example.com', 'Ana', ''],
+        bool $windows1252 = false,
     ): PlannedRow {
         return new PlannedRow(
             $line,
@@ -192,6 +221,7 @@ final class ReportWritersTest extends TestCase
             $changes,
             self::HEADER,
             $values,
+            $windows1252,
         );
     }
 

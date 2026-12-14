@@ -13,13 +13,22 @@ use EnrolmentSync\Import\RemovalSink;
 use EnrolmentSync\Import\RowSink;
 
 /**
- * The CLI's human-readable report: summary, then every row that is not create/unchanged,
- * then the removals. The summary is only known at the end, so rows and removals are
- * spooled to temporary streams (memory first, disk when large) and copied after it.
+ * The CLI's human-readable report: summary (with a warning when rows were read as
+ * Windows-1252), then every row that is not create/unchanged, then the removals. The summary
+ * is only known at the end, so rows and removals are spooled to temporary streams (memory
+ * first, disk when large) and copied after it.
  */
 final class TextReportWriter implements RowSink, RemovalSink
 {
     private const int SPOOL_MEMORY_BYTES = 1_048_576;
+
+    /** How many line numbers the Windows-1252 warning lists. */
+    private const int LISTED_LINES = 10;
+
+    private int $windows1252Rows = 0;
+
+    /** @var list<int> the first LISTED_LINES of them */
+    private array $windows1252Lines = [];
 
     /** @var resource */
     private $rows;
@@ -42,6 +51,9 @@ final class TextReportWriter implements RowSink, RemovalSink
             Output::write($this->removals, sprintf("  %s  %s  (%s)\n", $item->email, $item->courseCode, $item->role));
 
             return;
+        }
+        if ($item->decodedAsWindows1252 && ++$this->windows1252Rows <= self::LISTED_LINES) {
+            $this->windows1252Lines[] = $item->line;
         }
         if ($item->action === Action::Create || $item->action === Action::Unchanged) {
             return;
@@ -69,9 +81,29 @@ final class TextReportWriter implements RowSink, RemovalSink
             . sprintf("Rows: %d\n", $counts->total())
             . sprintf("Actions: %s\n", self::nonZero($summary['actions']))
             . sprintf("Reasons: %s\n", self::nonZero($summary['reasons']))
-            . sprintf("Removals: %d\n", $removals));
+            . sprintf("Removals: %d\n", $removals)
+            . $this->windows1252Warning());
         self::section($this->stream, 'Rows to review (update, skip, conflict):', $this->rows);
         self::section($this->stream, 'Removals (stored enrolments not in the file):', $this->removals);
+    }
+
+    /** "Warning: 2 rows were not valid UTF-8 and were read as Windows-1252: lines 4, 9", or nothing. */
+    private function windows1252Warning(): string
+    {
+        if ($this->windows1252Rows === 0) {
+            return '';
+        }
+        $one = $this->windows1252Rows === 1;
+
+        return sprintf(
+            "Warning: %d %s not valid UTF-8 and %s read as Windows-1252: %s %s%s\n",
+            $this->windows1252Rows,
+            $one ? 'row was' : 'rows were',
+            $one ? 'was' : 'were',
+            $one ? 'line' : 'lines',
+            implode(', ', $this->windows1252Lines),
+            $this->windows1252Rows > self::LISTED_LINES ? ', …' : '',
+        );
     }
 
     /**
