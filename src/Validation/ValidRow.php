@@ -6,6 +6,8 @@ namespace EnrolmentSync\Validation;
 
 /**
  * A row that passed validation, with every value normalised. Timestamps are UTC microseconds.
+ * $futureWarning is set when source_updated_at lies further in the future than MAX_FUTURE_SKEW:
+ * the row is still valid, but its message carries the warning.
  */
 final readonly class ValidRow
 {
@@ -19,6 +21,7 @@ final readonly class ValidRow
         public int $endsAt,
         public string $status,
         public int $sourceUpdatedAt,
+        public ?string $futureWarning = null,
     ) {
     }
 }

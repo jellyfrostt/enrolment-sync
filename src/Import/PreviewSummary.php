@@ -15,6 +15,9 @@ final readonly class PreviewSummary
     /** Rows that were not valid UTF-8 and were read as Windows-1252. */
     public int $windows1252Rows;
 
+    /** Valid rows whose source_updated_at is further in the future than MAX_FUTURE_SKEW (a warning). */
+    public int $futureTimestampRows;
+
     public function __construct(
         public string $fileName,
         public string $fileSha256,
@@ -30,6 +33,7 @@ final readonly class PreviewSummary
         public ?NoValidRowsException $applyRefusal = null,
     ) {
         $this->windows1252Rows = $counts->windows1252Rows();
+        $this->futureTimestampRows = $counts->futureTimestampRows();
     }
 
     /**
@@ -37,7 +41,7 @@ final readonly class PreviewSummary
      *     file_name: string, file_sha256: string, created_at: string, total_rows: int,
      *     counts: array{actions: array<string, int>, reasons: array<string, int>},
      *     removals: int, revision: int, token: ?string, token_expires_at: ?string, windows1252_rows: int,
-     *     apply_refusal: ?array{code: string, message: string}
+     *     future_timestamp_rows: int, apply_refusal: ?array{code: string, message: string}
      * }
      */
     public function toArray(): array
@@ -53,6 +57,7 @@ final readonly class PreviewSummary
             'token' => $this->token?->value,
             'token_expires_at' => $this->token?->expiresAt->format(DATE_ATOM),
             'windows1252_rows' => $this->windows1252Rows,
+            'future_timestamp_rows' => $this->futureTimestampRows,
             'apply_refusal' => $this->applyRefusalArray(),
         ];
     }

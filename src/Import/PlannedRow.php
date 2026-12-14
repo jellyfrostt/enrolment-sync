@@ -17,6 +17,7 @@ final readonly class PlannedRow
      * @param list<string> $rawHeader the file's header as written
      * @param list<string> $rawValues the row's values as written (for rejects.csv)
      * @param bool $decodedAsWindows1252 the record was not valid UTF-8 and was read as Windows-1252
+     * @param bool $futureSourceUpdatedAt source_updated_at is beyond MAX_FUTURE_SKEW; the message warns about it
      */
     public function __construct(
         public int $line,
@@ -31,6 +32,7 @@ final readonly class PlannedRow
         public array $rawHeader,
         public array $rawValues,
         public bool $decodedAsWindows1252 = false,
+        public bool $futureSourceUpdatedAt = false,
     ) {
     }
 

@@ -16,9 +16,10 @@ use EnrolmentSync\Domain\Timestamp;
  * Every problem in the row is collected; the row's single reason is the most important one:
  * missing_field > invalid_email > bad_date > ends_before_start.
  *
- * source_updated_at may not lie more than $maxFutureSkewSeconds after $now: a future watermark
- * would make every later correction of the enrolment stale. One import builds one validator,
- * so both planner passes judge a row against the same "now".
+ * A source_updated_at more than $maxFutureSkewSeconds after $now is accepted with a warning: a
+ * future watermark makes every later correction of the enrolment stale, so a human should look,
+ * but rejecting it would make the classification depend on the day of the import. One import
+ * builds one validator, so both planner passes judge a row against the same "now".
  */
 final class RowValidator
 {
@@ -108,15 +109,6 @@ final class RowValidator
                 $problem(Reason::BadDate, sprintf('%s %s %s', $column, Text::quote($raw), $e->getMessage()));
             }
         }
-        if (isset($times['source_updated_at']) && $times['source_updated_at'] > $this->latestSourceUpdatedAt) {
-            $problem(Reason::BadDate, sprintf(
-                'source_updated_at %s is more than %s in the future (latest accepted: %s)',
-                Text::quote(Text::trim($value('source_updated_at'))),
-                $this->maxFutureSkew,
-                Timestamp::toIso($this->latestSourceUpdatedAt),
-            ));
-            unset($times['source_updated_at']);
-        }
         if (isset($times['starts_at'], $times['ends_at']) && $times['ends_at'] < $times['starts_at']) {
             $problem(Reason::EndsBeforeStart, sprintf(
                 'ends_at %s is before starts_at %s',
@@ -132,6 +124,15 @@ final class RowValidator
         }
 
         assert($email !== null && isset($times['starts_at'], $times['ends_at'], $times['source_updated_at']));
+        $futureWarning = $times['source_updated_at'] > $this->latestSourceUpdatedAt
+            ? sprintf(
+                'source_updated_at %s is more than %s in the future (latest expected: %s); later corrections with'
+                . ' earlier timestamps would be skipped as stale_source',
+                Text::quote(Text::trim($value('source_updated_at'))),
+                $this->maxFutureSkew,
+                Timestamp::toIso($this->latestSourceUpdatedAt),
+            )
+            : null;
 
         return new ValidRow(
             $email,
@@ -143,6 +144,7 @@ final class RowValidator
             $times['ends_at'],
             $status,
             $times['source_updated_at'],
+            $futureWarning,
         );
     }
 

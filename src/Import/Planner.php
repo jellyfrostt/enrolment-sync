@@ -157,6 +157,9 @@ final class Planner
             if ($item->decodedAsWindows1252) {
                 $counts->addWindows1252Row();
             }
+            if ($item->futureSourceUpdatedAt) {
+                $counts->addFutureTimestampRow();
+            }
             $sink->accept($item);
         }
     }
@@ -173,12 +176,14 @@ final class Planner
         ?string $message,
         array $changes = [],
     ): PlannedRow {
+        $warning = $row instanceof ValidRow ? $row->futureWarning : null;
+
         return new PlannedRow(
             $record->line,
             $record->physicalLine,
             $action,
             $reason,
-            $message,
+            $warning === null ? $message : implode('; ', array_filter([$message, $warning], is_string(...))),
             $row->email,
             $row->courseCode,
             $row->role,
@@ -186,6 +191,7 @@ final class Planner
             $file->columns->header,
             $record->values,
             $record->decodedAsWindows1252,
+            $warning !== null,
         );
     }
 }

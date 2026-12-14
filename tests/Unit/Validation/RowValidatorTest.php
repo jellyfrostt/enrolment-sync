@@ -139,23 +139,23 @@ final class RowValidatorTest extends TestCase
         yield 'now + 24 hours + 1 microsecond' => ['2026-12-15T10:00:00.000001Z', 'is more than 24 hours in'];
         yield 'now + 25 hours' => [
             '2026-12-15T11:00:00Z',
-            'is more than 24 hours in the future (latest accepted: 2026-12-15T10:00:00Z)',
+            'is more than 24 hours in the future (latest expected: 2026-12-15T10:00:00Z); later corrections with'
+            . ' earlier timestamps would be skipped as stale_source',
         ];
         yield 'now + 25 hours in local time' => ['2026-12-16T00:00:00', 'is more than 24 hours in the future'];
         yield 'far future' => ['2099-01-01T00:00:00', 'source_updated_at "2099-01-01T00:00:00" is more than'];
     }
 
     #[DataProvider('sourceUpdatedAtAroundNow')]
-    public function testSourceUpdatedAtMayNotBeInTheFuture(string $sourceUpdatedAt, ?string $problem): void
+    public function testAFutureSourceUpdatedAtIsValidWithAWarning(string $sourceUpdatedAt, ?string $warning): void
     {
         $result = $this->validate(['source_updated_at' => $sourceUpdatedAt] + self::GOOD);
 
-        if ($problem === null) {
-            self::assertInstanceOf(ValidRow::class, $result);
+        self::assertInstanceOf(ValidRow::class, $result);
+        if ($warning === null) {
+            self::assertNull($result->futureWarning);
         } else {
-            self::assertInstanceOf(Rejection::class, $result);
-            self::assertSame(Reason::BadDate, $result->reason);
-            self::assertStringContainsString($problem, $result->message());
+            self::assertStringContainsString($warning, (string) $result->futureWarning);
         }
     }
 
@@ -220,8 +220,8 @@ final class RowValidatorTest extends TestCase
 
         $result = $this->validate(['source_updated_at' => '2026-12-14T10:00:01Z'] + self::GOOD, $validator);
 
-        self::assertInstanceOf(Rejection::class, $result);
-        self::assertSame(Reason::BadDate, $result->reason);
+        self::assertInstanceOf(ValidRow::class, $result);
+        self::assertNotNull($result->futureWarning);
     }
 
     /**
@@ -229,11 +229,11 @@ final class RowValidatorTest extends TestCase
      */
     public static function skews(): iterable
     {
-        yield 'zero' => [0, 'is more than 0 seconds in the future (latest accepted: 2026-12-14T10:00:00Z)'];
+        yield 'zero' => [0, 'is more than 0 seconds in the future (latest expected: 2026-12-14T10:00:00Z)'];
         yield 'seconds' => [90, 'is more than 90 seconds in the future'];
         yield 'one minute' => [60, 'is more than 1 minute in the future'];
         yield 'minutes' => [1800, 'is more than 30 minutes in the future'];
-        yield 'one hour' => [3600, 'is more than 1 hour in the future (latest accepted: 2026-12-14T11:00:00Z)'];
+        yield 'one hour' => [3600, 'is more than 1 hour in the future (latest expected: 2026-12-14T11:00:00Z)'];
         yield 'hours' => [172_800, 'is more than 48 hours in the future'];
     }
 
@@ -244,21 +244,17 @@ final class RowValidatorTest extends TestCase
 
         $result = $this->validate(['source_updated_at' => '2099-01-01T00:00:00Z'] + self::GOOD, $validator);
 
-        self::assertInstanceOf(Rejection::class, $result);
-        self::assertStringContainsString($message, $result->message());
+        self::assertInstanceOf(ValidRow::class, $result);
+        self::assertStringContainsString($message, (string) $result->futureWarning);
     }
 
-    public function testMissingFieldStillWinsOverAFutureSourceUpdatedAt(): void
+    public function testARejectedRowListsOnlyItsProblemsNotTheFutureWarning(): void
     {
         $rejection = $this->validate(['source_updated_at' => '2099-01-01T00:00:00', 'status' => ''] + self::GOOD);
 
         self::assertInstanceOf(Rejection::class, $rejection);
         self::assertSame(Reason::MissingField, $rejection->reason);
-        self::assertSame([
-            'status is empty',
-            'source_updated_at "2099-01-01T00:00:00" is more than 24 hours in the future'
-                . ' (latest accepted: 2026-12-15T10:00:00Z)',
-        ], $rejection->messages);
+        self::assertSame(['status is empty'], $rejection->messages);
     }
 
     public function testImplausibleYearIsBadDate(): void

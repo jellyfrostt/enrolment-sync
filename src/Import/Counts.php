@@ -9,7 +9,8 @@ use EnrolmentSync\Domain\Reason;
 
 /**
  * Number of rows per action and per reason. Every action and reason is always present.
- * Also counts the rows that were read as Windows-1252 (not part of toArray()).
+ * Also counts the rows that were read as Windows-1252 and the rows whose source_updated_at is
+ * beyond MAX_FUTURE_SKEW (neither is part of toArray()).
  */
 final class Counts
 {
@@ -20,6 +21,8 @@ final class Counts
     private array $reasons;
 
     private int $windows1252Rows = 0;
+
+    private int $futureTimestampRows = 0;
 
     public function __construct()
     {
@@ -41,6 +44,16 @@ final class Counts
     public function windows1252Rows(): int
     {
         return $this->windows1252Rows;
+    }
+
+    public function addFutureTimestampRow(): void
+    {
+        $this->futureTimestampRows++;
+    }
+
+    public function futureTimestampRows(): int
+    {
+        return $this->futureTimestampRows;
     }
 
     public function action(Action $action): int
