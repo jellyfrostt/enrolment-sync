@@ -92,7 +92,7 @@ final readonly class ColumnMap
      */
     public function requiredFieldCount(): int
     {
-        return max($this->indexes) + 1;
+        return max([-1, ...array_values($this->indexes)]) + 1;
     }
 
     /** The raw value of a canonical column, or null when the record is too short to have it. */
