@@ -31,3 +31,9 @@ test('changesNothing is true only without creates, updates and removals', () => 
   expect(changesNothing(actions({ update: 1 }), 0)).toBe(false);
   expect(changesNothing(actions(), 1)).toBe(false);
 });
+
+test('describePlan groups thousands so large files stay readable', () => {
+  expect(describePlan(actions({ create: 200000 }), 12000)).toMatch(
+    /^200,000 will be created, .*; 12,000 existing enrolments not in this file will be removed\.$/,
+  );
+});
