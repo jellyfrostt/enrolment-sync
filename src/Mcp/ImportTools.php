@@ -63,6 +63,7 @@ final readonly class ImportTools implements ToolSet
         $summary = $this->service->preview($path, $name, Origin::Mcp, $sample, $sample);
         $token = $summary->token
             ?? throw new ConfigurationException('APP_SECRET is not set, so no preview token can be issued.');
+        $refusal = $summary->applyRefusal;
 
         $lines = [
             sprintf(
@@ -71,9 +72,17 @@ final readonly class ImportTools implements ToolSet
                 $summary->fileSha256,
                 $summary->totalRows,
             ),
+            ...($refusal === null ? [] : [
+                sprintf('apply_import will refuse this file (%s): %s', $refusal->errorCode(), $refusal->getMessage()),
+            ]),
             self::countsLine($summary->counts),
             ...self::windows1252Line($summary->windows1252Rows),
-            sprintf('Enrolments the file would remove: %d.', $summary->removals),
+            $refusal === null
+                ? sprintf('Enrolments the file would remove: %d.', $summary->removals)
+                : sprintf(
+                    'Enrolments not in the file: %d (none will be removed, because apply_import will refuse this file).',
+                    $summary->removals,
+                ),
             ...array_map(
                 static fn (Removal $removal): string
                     => sprintf('  remove %s from %s (%s)', $removal->email, $removal->courseCode, $removal->role),
@@ -86,12 +95,14 @@ final readonly class ImportTools implements ToolSet
             ),
             ...array_map(self::rowLine(...), $sample->rows),
             '',
-            'To apply exactly this preview, call apply_import with the same file_path and this token:',
-            $token->value,
-            sprintf(
-                'It expires at %s and is refused if the file or the database changes before then.',
-                $token->expiresAt->format(DATE_ATOM),
-            ),
+            ...($refusal === null ? [
+                'To apply exactly this preview, call apply_import with the same file_path and this token:',
+                $token->value,
+                sprintf(
+                    'It expires at %s and is refused if the file or the database changes before then.',
+                    $token->expiresAt->format(DATE_ATOM),
+                ),
+            ] : ['Do not call apply_import with this file: fix the file and preview it again.']),
         ];
 
         return self::result(implode("\n", $lines), [
@@ -101,6 +112,7 @@ final readonly class ImportTools implements ToolSet
             'counts' => $summary->counts->toArray(),
             'removals' => $summary->removals,
             'windows1252_rows' => $summary->windows1252Rows,
+            'apply_refusal' => $summary->applyRefusalArray(),
             'first_removals' => array_map(static fn (Removal $item): array => $item->toArray(), $sample->removals),
             'rows_needing_attention' => array_map(static fn (PlannedRow $row): array => $row->toArray(), $sample->rows),
             'token' => $token->value,

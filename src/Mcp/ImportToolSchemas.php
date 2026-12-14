@@ -37,8 +37,9 @@ final class ImportToolSchemas
             'title' => 'Preview an enrolment import',
             'description' => 'Classifies every row of an enrolment CSV file against the database without writing'
                 . ' anything. Returns counts per action and reason, the enrolments the file would remove, up to 50'
-                . ' rows that need review (update, skip, conflict) and a token. Show the result to the user, then'
-                . ' call apply_import with the same file_path and the token to make the change.',
+                . ' rows that need review (update, skip, conflict), whether apply_import would refuse the file, and'
+                . ' a token. Show the result to the user, then call apply_import with the same file_path and the'
+                . ' token to make the change.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => ['file_path' => self::FILE_PATH],
@@ -56,6 +57,16 @@ final class ImportToolSchemas
                     'windows1252_rows' => [
                         'type' => 'integer',
                         'description' => 'Rows that were not valid UTF-8 and were read as Windows-1252.',
+                    ],
+                    'apply_refusal' => [
+                        'type' => ['object', 'null'],
+                        'description' => 'null if apply_import can apply this file; otherwise the error it will'
+                            . ' refuse it with (no row of the file can be applied), and nothing will be removed.',
+                        'properties' => [
+                            'code' => ['type' => 'string'],
+                            'message' => ['type' => 'string'],
+                        ],
+                        'required' => ['code', 'message'],
                     ],
                     'first_removals' => [
                         'type' => 'array',
@@ -80,7 +91,7 @@ final class ImportToolSchemas
                 ],
                 'required' => [
                     'file_path', 'file_sha256', 'total_rows', 'counts', 'removals', 'windows1252_rows',
-                    'first_removals', 'rows_needing_attention', 'token', 'token_expires_at',
+                    'apply_refusal', 'first_removals', 'rows_needing_attention', 'token', 'token_expires_at',
                 ],
             ],
             'annotations' => [

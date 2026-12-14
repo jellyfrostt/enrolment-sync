@@ -11,6 +11,7 @@ use EnrolmentSync\Import\ImportService;
 use EnrolmentSync\Import\PreviewTokens;
 use EnrolmentSync\Mcp\FileRoot;
 use EnrolmentSync\Mcp\ImportTools;
+use EnrolmentSync\Mcp\ImportToolSchemas;
 use EnrolmentSync\Mcp\StdioServer;
 use EnrolmentSync\Tests\Support\CsvBuilder;
 use EnrolmentSync\Tests\Support\IntegrationTestCase;
@@ -94,6 +95,43 @@ final class McpImportTest extends IntegrationTestCase
             '1 row was not valid UTF-8 and was read as Windows-1252',
             self::toolText($preview),
         );
+    }
+
+    public function testPreviewSaysWhenApplyImportWillRefuseTheFile(): void
+    {
+        $this->apply(CsvBuilder::csv([['email' => 'stored@example.com']]));
+        $file = $this->temporaryFile(CsvBuilder::csv([['email' => 'broken']]));
+
+        $preview = $this->call(dirname($file), 'preview_import', ['file_path' => basename($file)]);
+
+        self::assertFalse(self::at($preview, 'result.isError'), self::toolText($preview));
+        $message = sprintf(
+            'Cannot apply "%s": it has no valid rows that can be applied (invalid rows and rows in a role conflict'
+            . ' do not count). Applying it would delete every stored enrolment that the file does not mention.',
+            basename($file),
+        );
+        self::assertSame(
+            ['code' => 'no_valid_rows', 'message' => $message],
+            self::at($preview, 'result.structuredContent.apply_refusal'),
+        );
+        $text = self::toolText($preview);
+        self::assertStringContainsString("\napply_import will refuse this file (no_valid_rows): $message\n", $text);
+        self::assertStringContainsString(
+            "\nEnrolments not in the file: 1 (none will be removed, because apply_import will refuse this file).\n",
+            $text,
+        );
+        self::assertStringNotContainsString('To apply exactly this preview', $text);
+    }
+
+    public function testStructuredContentHasExactlyTheFieldsOfTheOutputSchema(): void
+    {
+        $preview = $this->call(self::REPOSITORY, 'preview_import', ['file_path' => self::SAMPLE]);
+        $schema = ImportToolSchemas::preview();
+
+        self::assertNull(self::at($preview, 'result.structuredContent.apply_refusal'));
+        $fields = array_keys((array) self::at($preview, 'result.structuredContent'));
+        self::assertSame(self::at($schema, 'outputSchema.required'), $fields);
+        self::assertSame(array_keys((array) self::at($schema, 'outputSchema.properties')), $fields);
     }
 
     public function testApplyWithoutATokenIsRefusedAndWritesNothing(): void
