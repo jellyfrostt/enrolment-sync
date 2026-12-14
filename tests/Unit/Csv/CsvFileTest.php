@@ -138,6 +138,33 @@ final class CsvFileTest extends TestCase
         self::assertStringEndsWith("a\u{1F600}@example.com", $records[0]->values[0]);
     }
 
+    public function testEveryPassReadsTheBytesThatWereHashedEvenWhenTheFileChanges(): void
+    {
+        $original = self::HEADER . "\n" . self::ROW . "\n";
+        $path = $this->temporaryFile($original);
+        $file = CsvFile::open($path);
+
+        file_put_contents($path, self::HEADER . "\n" . str_replace('student', 'teacher', self::ROW) . "\n" . self::ROW);
+        $firstPass = $this->records($file);
+        $secondPass = $this->records($file);
+
+        self::assertSame(hash('sha256', $original), $file->sha256());
+        self::assertCount(1, $firstPass);
+        self::assertSame('student', $firstPass[0]->values[4]);
+        self::assertEquals($firstPass, $secondPass);
+    }
+
+    public function testThePrivateCopyIsDeletedWhenTheFileIsReleased(): void
+    {
+        $file = CsvFile::open($this->temporaryFile(self::HEADER . "\n" . self::ROW . "\n"));
+        $copy = $file->probe->copyPath();
+        self::assertFileExists($copy);
+
+        unset($file);
+
+        self::assertFileDoesNotExist($copy);
+    }
+
     /**
      * @return iterable<string, array{string, string}>
      */

@@ -12,6 +12,7 @@ use Generator;
 /**
  * An opened, understood CSV file: encoding, delimiter and header are known, and
  * records() can stream the data rows any number of times (the planner reads twice).
+ * Every read uses the probe's private copy, never the original path (see FileProbe).
  */
 final readonly class CsvFile
 {
@@ -31,8 +32,8 @@ final readonly class CsvFile
     public static function open(string $path): self
     {
         $probe = FileProbe::of($path);
-        [$delimiter, $hasSepLine] = self::detectDelimiter($path, $probe);
-        $reader = self::readerAtHeader($path, $probe, $delimiter, $hasSepLine);
+        [$delimiter, $hasSepLine] = self::detectDelimiter($probe);
+        $reader = self::readerAtHeader($probe, $delimiter, $hasSepLine);
         $header = self::nextNonBlank($reader);
         $reader->close();
         if ($header === null) {
@@ -53,7 +54,7 @@ final readonly class CsvFile
      */
     public function records(): Generator
     {
-        $reader = self::readerAtHeader($this->path, $this->probe, $this->delimiter, $this->hasSepLine);
+        $reader = self::readerAtHeader($this->probe, $this->delimiter, $this->hasSepLine);
         try {
             self::nextNonBlank($reader);
             $line = 0;
@@ -81,13 +82,9 @@ final readonly class CsvFile
         return null;
     }
 
-    private static function readerAtHeader(
-        string $path,
-        FileProbe $probe,
-        string $delimiter,
-        bool $hasSepLine,
-    ): RecordReader {
-        $reader = new RecordReader(self::openDecoded($path, $probe), $delimiter);
+    private static function readerAtHeader(FileProbe $probe, string $delimiter, bool $hasSepLine): RecordReader
+    {
+        $reader = new RecordReader(self::openDecoded($probe), $delimiter);
         if ($hasSepLine) {
             $reader->skipLine();
         }
@@ -101,9 +98,9 @@ final readonly class CsvFile
      *
      * @return array{string, bool}
      */
-    private static function detectDelimiter(string $path, FileProbe $probe): array
+    private static function detectDelimiter(FileProbe $probe): array
     {
-        $stream = self::openDecoded($path, $probe);
+        $stream = self::openDecoded($probe);
         try {
             $first = fgets($stream, RecordReader::MAX_RECORD_BYTES);
             if ($first !== false && preg_match('/^sep=(.)\r?\n?$/i', $first, $m) === 1) {
@@ -130,7 +127,7 @@ final readonly class CsvFile
     /**
      * @return resource a stream that yields UTF-8 with LF or CRLF line endings
      */
-    private static function openDecoded(string $path, FileProbe $probe)
+    private static function openDecoded(FileProbe $probe)
     {
         $filters = [Windows1252Filter::NAME => Windows1252Filter::class, CrToLfFilter::NAME => CrToLfFilter::class];
         foreach ($filters as $name => $class) {
@@ -139,7 +136,7 @@ final readonly class CsvFile
             }
         }
 
-        $stream = FileProbe::openForReading($path);
+        $stream = $probe->openCopy();
         fseek($stream, $probe->bomLength);
         $filter = match ($probe->encoding) {
             Encoding::Utf8 => null,

@@ -6,31 +6,46 @@ namespace EnrolmentSync\Csv;
 
 use EnrolmentSync\Exception\CsvFormatException;
 use EnrolmentSync\Exception\FileException;
+use EnrolmentSync\Exception\OutputException;
 
 /**
  * One streaming pass over the raw bytes: SHA-256 of the file, its encoding (BOM, else
  * UTF-8 if every byte sequence is valid, else Windows-1252) and whether it uses
  * old Mac CR-only line endings. A file with a BOM must be valid in the encoding it names.
+ *
+ * The same pass copies the bytes to a private temporary file, and every later read uses that
+ * copy (openCopy). So the hash and both planner passes see exactly the same bytes, even if
+ * the original file is changed while the import runs. The copy is a tmpfile(): PHP deletes it
+ * when the probe is released or the process ends.
  */
 final readonly class FileProbe
 {
     private const int CHUNK_BYTES = 65536;
 
+    /**
+     * @param resource $copy keeps the temporary copy alive as long as this probe
+     */
     private function __construct(
         public string $sha256,
         public Encoding $encoding,
         public int $bomLength,
         public bool $crOnlyLineEndings,
+        private mixed $copy,
     ) {
     }
 
     /**
      * @throws FileException when the file cannot be read or is empty
      * @throws CsvFormatException when a BOM promises an encoding the bytes do not have
+     * @throws OutputException when the temporary copy cannot be written
      */
     public static function of(string $path): self
     {
         $handle = self::openForReading($path);
+        $copy = tmpfile();
+        if ($copy === false) {
+            throw new OutputException('Cannot create a temporary copy of the file.');
+        }
         $hash = hash_init('sha256');
         $encoding = null;
         $bomLength = 0;
@@ -43,6 +58,9 @@ final readonly class FileProbe
 
         while (($chunk = fread($handle, self::CHUNK_BYTES)) !== false && $chunk !== '') {
             hash_update($hash, $chunk);
+            if (@fwrite($copy, $chunk) !== strlen($chunk)) {
+                throw new OutputException('Cannot write the temporary copy of the file (is the disk full?).');
+            }
             if ($size === 0) {
                 [$encoding, $bomLength] = self::bom($chunk);
                 $chunk = substr($chunk, $bomLength);
@@ -77,7 +95,28 @@ final readonly class FileProbe
             $encoding ?? ($validUtf8 ? Encoding::Utf8 : Encoding::Windows1252),
             $bomLength,
             $sawCr && !$sawLf,
+            $copy,
         );
+    }
+
+    /**
+     * A new read stream over the private copy, positioned at the start (BOM included).
+     *
+     * @return resource
+     */
+    public function openCopy()
+    {
+        $stream = fopen($this->copyPath(), 'rb');
+        if ($stream === false) {
+            throw new OutputException('Cannot reopen the temporary copy of the file.');
+        }
+
+        return $stream;
+    }
+
+    public function copyPath(): string
+    {
+        return stream_get_meta_data($this->copy)['uri'] ?? '';
     }
 
     /**
