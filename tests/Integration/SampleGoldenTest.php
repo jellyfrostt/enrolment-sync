@@ -43,6 +43,18 @@ final class SampleGoldenTest extends IntegrationTestCase
         self::assertSame($withEquals->stdout, $withSpace->stdout);
     }
 
+    public function testFormatValueIsCaseInsensitive(): void
+    {
+        $json = self::runCli(['import', '--file', self::SAMPLE, '--dry-run', '--format=json']);
+        $upper = self::runCli(['import', '--file', self::SAMPLE, '--dry-run', '--format=JSON']);
+        $text = self::runCli(['import', '--file', self::SAMPLE, '--dry-run', '--format', ' Text ']);
+
+        self::assertSame(0, $upper->exitCode, $upper->stderr);
+        self::assertSame($json->stdout, $upper->stdout);
+        self::assertSame(0, $text->exitCode, $text->stderr);
+        self::assertStringStartsWith('Dry run (nothing was written) of ', $text->stdout);
+    }
+
     public function testApplyStoresNormalisedValuesInUtc(): void
     {
         $result = self::runCli(['import', '--file', self::SAMPLE, '--format=json']);

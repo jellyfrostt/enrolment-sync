@@ -60,9 +60,10 @@ final class ImportCommand extends Command
     {
         $startedAt = hrtime(true);
         $file = self::fileOption($input);
-        $format = self::stringOption($input, 'format');
+        $givenFormat = self::stringOption($input, 'format');
+        $format = strtolower(trim((string) $givenFormat));
         if ($format !== 'text' && $format !== 'json') {
-            throw new UsageException(sprintf('--format must be "text" or "json", got "%s".', (string) $format));
+            throw new UsageException(sprintf('--format must be "text" or "json", got "%s".', (string) $givenFormat));
         }
         $rejectsPath = self::stringOption($input, 'rejects');
         if ($rejectsPath !== null && self::canonicalPath($rejectsPath) === self::canonicalPath($file)) {
