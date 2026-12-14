@@ -1,0 +1,8 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/../vendor/autoload.php';
+
+exit(EnrolmentSync\Cli\Console::run(array_values(array_map(strval(...), $argv)), getenv()));
