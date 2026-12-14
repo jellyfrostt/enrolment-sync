@@ -29,12 +29,16 @@ final class RowValidator
     /** Latest acceptable source_updated_at, UTC microseconds. */
     private readonly int $latestSourceUpdatedAt;
 
+    /** The allowed skew in words, e.g. "24 hours", for the message. */
+    private readonly string $maxFutureSkew;
+
     public function __construct(
         DateTimeImmutable $now,
         int $maxFutureSkewSeconds = self::DEFAULT_MAX_FUTURE_SKEW_SECONDS,
         private readonly DateTimeParser $dates = new DateTimeParser(),
     ) {
         $this->latestSourceUpdatedAt = Timestamp::fromDateTime($now) + $maxFutureSkewSeconds * 1_000_000;
+        $this->maxFutureSkew = self::duration($maxFutureSkewSeconds);
     }
 
     public function validate(CsvRecord $record, ColumnMap $columns): ValidRow|Rejection
@@ -105,8 +109,9 @@ final class RowValidator
         }
         if (isset($times['source_updated_at']) && $times['source_updated_at'] > $this->latestSourceUpdatedAt) {
             $problem(Reason::BadDate, sprintf(
-                'source_updated_at %s is in the future (later than %s)',
+                'source_updated_at %s is more than %s in the future (latest accepted: %s)',
                 Text::quote(Text::trim($value('source_updated_at'))),
+                $this->maxFutureSkew,
                 Timestamp::toIso($this->latestSourceUpdatedAt),
             ));
             unset($times['source_updated_at']);
@@ -138,6 +143,18 @@ final class RowValidator
             $status,
             $times['source_updated_at'],
         );
+    }
+
+    /** 86400 -> "24 hours", 1800 -> "30 minutes", 90 -> "90 seconds": the largest unit that divides evenly. */
+    private static function duration(int $seconds): string
+    {
+        [$amount, $unit] = match (true) {
+            $seconds > 0 && $seconds % 3600 === 0 => [intdiv($seconds, 3600), 'hour'],
+            $seconds > 0 && $seconds % 60 === 0 => [intdiv($seconds, 60), 'minute'],
+            default => [$seconds, 'second'],
+        };
+
+        return $amount . ' ' . $unit . ($amount === 1 ? '' : 's');
     }
 
     /**

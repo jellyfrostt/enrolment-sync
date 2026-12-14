@@ -136,10 +136,13 @@ final class RowValidatorTest extends TestCase
         yield 'now' => ['2026-12-14T10:00:00Z', null];
         yield 'now + 23 hours' => ['2026-12-15T09:00:00Z', null];
         yield 'now + 24 hours exactly' => ['2026-12-15T10:00:00Z', null];
-        yield 'now + 24 hours + 1 microsecond' => ['2026-12-15T10:00:00.000001Z', 'is in the future'];
-        yield 'now + 25 hours' => ['2026-12-15T11:00:00Z', 'is in the future (later than 2026-12-15T10:00:00Z)'];
-        yield 'now + 25 hours in local time' => ['2026-12-16T00:00:00', 'is in the future'];
-        yield 'far future' => ['2099-01-01T00:00:00', 'source_updated_at "2099-01-01T00:00:00" is in the future'];
+        yield 'now + 24 hours + 1 microsecond' => ['2026-12-15T10:00:00.000001Z', 'is more than 24 hours in'];
+        yield 'now + 25 hours' => [
+            '2026-12-15T11:00:00Z',
+            'is more than 24 hours in the future (latest accepted: 2026-12-15T10:00:00Z)',
+        ];
+        yield 'now + 25 hours in local time' => ['2026-12-16T00:00:00', 'is more than 24 hours in the future'];
+        yield 'far future' => ['2099-01-01T00:00:00', 'source_updated_at "2099-01-01T00:00:00" is more than'];
     }
 
     #[DataProvider('sourceUpdatedAtAroundNow')]
@@ -221,6 +224,30 @@ final class RowValidatorTest extends TestCase
         self::assertSame(Reason::BadDate, $result->reason);
     }
 
+    /**
+     * @return iterable<string, array{int, string}>
+     */
+    public static function skews(): iterable
+    {
+        yield 'zero' => [0, 'is more than 0 seconds in the future (latest accepted: 2026-12-14T10:00:00Z)'];
+        yield 'seconds' => [90, 'is more than 90 seconds in the future'];
+        yield 'one minute' => [60, 'is more than 1 minute in the future'];
+        yield 'minutes' => [1800, 'is more than 30 minutes in the future'];
+        yield 'one hour' => [3600, 'is more than 1 hour in the future (latest accepted: 2026-12-14T11:00:00Z)'];
+        yield 'hours' => [172_800, 'is more than 48 hours in the future'];
+    }
+
+    #[DataProvider('skews')]
+    public function testTheMessageNamesTheConfiguredSkew(int $skewSeconds, string $message): void
+    {
+        $validator = new RowValidator(new DateTimeImmutable(self::NOW), maxFutureSkewSeconds: $skewSeconds);
+
+        $result = $this->validate(['source_updated_at' => '2099-01-01T00:00:00Z'] + self::GOOD, $validator);
+
+        self::assertInstanceOf(Rejection::class, $result);
+        self::assertStringContainsString($message, $result->message());
+    }
+
     public function testMissingFieldStillWinsOverAFutureSourceUpdatedAt(): void
     {
         $rejection = $this->validate(['source_updated_at' => '2099-01-01T00:00:00', 'status' => ''] + self::GOOD);
@@ -229,7 +256,8 @@ final class RowValidatorTest extends TestCase
         self::assertSame(Reason::MissingField, $rejection->reason);
         self::assertSame([
             'status is empty',
-            'source_updated_at "2099-01-01T00:00:00" is in the future (later than 2026-12-15T10:00:00Z)',
+            'source_updated_at "2099-01-01T00:00:00" is more than 24 hours in the future'
+                . ' (latest accepted: 2026-12-15T10:00:00Z)',
         ], $rejection->messages);
     }
 
