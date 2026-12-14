@@ -6,6 +6,7 @@ namespace EnrolmentSync\Tests\Unit\Import;
 
 use DateTimeImmutable;
 use EnrolmentSync\Exception\ConfigurationException;
+use EnrolmentSync\Exception\ExpiredPreviewException;
 use EnrolmentSync\Exception\InvalidPreviewTokenException;
 use EnrolmentSync\Exception\OutdatedPreviewException;
 use EnrolmentSync\Import\PreviewTokens;
@@ -35,12 +36,12 @@ final class PreviewTokensTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function testExpiredTokenIsOutdated(): void
+    public function testExpiredTokenIsRefused(): void
     {
         $token = $this->issue();
         $this->clock->advance('+1801 seconds');
 
-        $this->expectException(OutdatedPreviewException::class);
+        $this->expectException(ExpiredPreviewException::class);
         $this->expectExceptionMessage('expired');
 
         $this->tokens->verify($token, self::SHA, 7);

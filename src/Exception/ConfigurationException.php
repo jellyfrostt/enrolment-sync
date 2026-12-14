@@ -11,6 +11,6 @@ final class ConfigurationException extends SyncException
 {
     public function errorCode(): string
     {
-        return 'configuration_error';
+        return 'internal_error';
     }
 }

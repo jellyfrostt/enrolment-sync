@@ -11,6 +11,6 @@ final class DatabaseException extends SyncException
 {
     public function errorCode(): string
     {
-        return 'database_error';
+        return 'database_unavailable';
     }
 }

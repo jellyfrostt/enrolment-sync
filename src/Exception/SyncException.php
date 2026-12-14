@@ -14,6 +14,6 @@ use RuntimeException;
  */
 abstract class SyncException extends RuntimeException
 {
-    /** A stable machine-readable code for API error bodies, e.g. "file_error". */
+    /** The machine-readable code for API error bodies (ARCHITECTURE §9), e.g. "invalid_file". */
     abstract public function errorCode(): string;
 }

@@ -11,6 +11,6 @@ final class CsvFormatException extends SyncException
 {
     public function errorCode(): string
     {
-        return 'csv_format_error';
+        return 'invalid_file';
     }
 }

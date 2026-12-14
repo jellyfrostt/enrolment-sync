@@ -7,6 +7,7 @@ namespace EnrolmentSync\Import;
 use DateTimeImmutable;
 use EnrolmentSync\Clock\Clock;
 use EnrolmentSync\Exception\ConfigurationException;
+use EnrolmentSync\Exception\ExpiredPreviewException;
 use EnrolmentSync\Exception\InvalidPreviewTokenException;
 use EnrolmentSync\Exception\OutdatedPreviewException;
 
@@ -43,7 +44,8 @@ final class PreviewTokens
 
     /**
      * @throws InvalidPreviewTokenException when the token was not issued by us or is malformed
-     * @throws OutdatedPreviewException when it expired or the file or database changed since
+     * @throws ExpiredPreviewException when its expiry has passed
+     * @throws OutdatedPreviewException when the file or the database changed since the preview
      */
     public function verify(string $token, string $sha256, int $revision): void
     {
@@ -62,7 +64,7 @@ final class PreviewTokens
         }
 
         if ($claims['exp'] < $this->clock->now()->getTimestamp()) {
-            throw new OutdatedPreviewException('The preview has expired. Preview the file again.');
+            throw new ExpiredPreviewException('The preview has expired. Preview the file again.');
         }
         if (!hash_equals($claims['sha256'], $sha256)) {
             throw new OutdatedPreviewException('The file is not the one that was previewed. Preview it again.');

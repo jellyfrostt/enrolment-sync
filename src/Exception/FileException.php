@@ -11,6 +11,6 @@ final class FileException extends SyncException
 {
     public function errorCode(): string
     {
-        return 'file_error';
+        return 'invalid_file';
     }
 }

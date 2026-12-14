@@ -11,6 +11,6 @@ final class ImportBusyException extends SyncException
 {
     public function errorCode(): string
     {
-        return 'import_busy';
+        return 'import_locked';
     }
 }
