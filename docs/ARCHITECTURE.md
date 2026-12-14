@@ -31,12 +31,23 @@ no global state (no static singletons; dependencies are passed in).
 
 ### 2.1 Bytes and encoding
 
-* A UTF-8 BOM is stripped. UTF-16 LE/BE (with BOM) is transcoded to UTF-8 via a stream filter.
-* Without a BOM the file is checked for UTF-8 validity in a first streaming pass; if any byte
-  sequence is invalid the whole file is treated as Windows-1252 and transcoded.
-* NUL bytes and other C0 control characters (except tab inside fields) are removed from
-  name fields; in other fields they make the value invalid.
-* CR-only line endings are normalised to LF; CRLF and LF are read natively.
+* The file is read once to hash it (SHA-256) and to copy it to a private temporary file; every
+  later pass reads that copy (see 5).
+* A BOM names the encoding, and the whole file must then be valid in it:
+  * UTF-8 BOM: stripped; any invalid UTF-8 sequence is a file-level error.
+  * UTF-16 LE/BE BOM: validated chunk by chunk and transcoded to UTF-8. An invalid sequence (an
+    unpaired surrogate, an odd byte count) is a file-level error naming the approximate line.
+    It is never treated as the end of the file: a silently shortened file would make apply
+    delete every enrolment after the bad byte.
+* Without a BOM the file is UTF-8. Each **record** that is not valid UTF-8 is decoded as
+  Windows-1252 on its own, so one stray byte does not change how the rest of the file is read.
+  The number of such rows is reported: `windows1252_rows` in the API and MCP previews, a warning
+  in the UI and in the CLI text report (with up to 10 line numbers).
+* Any failed read is an error, never end-of-file.
+* Control characters: C0 (except tab) and C1 (U+0080..U+009F) are removed from name fields; in
+  the email and course code they make the value invalid. Messages show them escaped as `\uXXXX`.
+* Line endings: CRLF, LF and a bare CR outside quotes each end a record and count as one physical
+  line. Line breaks inside quoted fields are kept as written.
 
 ### 2.2 Structure
 
@@ -83,14 +94,15 @@ no global state (no static singletons; dependencies are passed in).
 ## 3. Normalisation and validation (per row, stateless)
 
 Validation runs on each row on its own. All problems in a row are collected into messages;
-the row gets **one** reason code chosen by precedence:
+messages quote each value **as written** (trimmed), not its normalised form, so the person
+fixing the file can search for it. The row gets **one** reason code chosen by precedence:
 
 `missing_field` > `invalid_email` > `bad_date` > `ends_before_start`
 
 | field | normalisation | rejected as |
 |---|---|---|
 | any | Unicode-aware trim (incl. NBSP U+00A0, zero-width U+200B..U+200D, U+FEFF); empty after trim = missing | `missing_field` |
-| email | trim, NFC, `mb_strtolower`; IDN `xn--` domain labels decoded to Unicode so both spellings are one key | `invalid_email` if `filter_var(FILTER_VALIDATE_EMAIL, FILTER_FLAG_EMAIL_UNICODE)` fails on the ASCII (punycode) form, or it contains whitespace, `mailto:`, `<`, `>`, `;`, `,`, more than one `@`, a trailing dot, or a domain without a dot |
+| email | trim, NFC, `mb_strtolower`; IDN `xn--` domain labels decoded to Unicode so both spellings are one key | `invalid_email` if `filter_var(FILTER_VALIDATE_EMAIL, FILTER_FLAG_EMAIL_UNICODE)` fails on the ASCII (punycode) form, or it contains whitespace or control characters, `mailto:`, `<`, `>`, `;`, `,`, not exactly one `@`, a trailing dot, an IP-literal domain (`[192.0.2.1]`), a domain without a dot, or a top-level domain shorter than 2 characters |
 | first_name, last_name | trim, NFC, collapse internal whitespace runs to one space, strip control chars; if the name has letters and they are **all** upper or **all** lower case, title-case each word (aware of `'`, `’`, `-`); mixed case is kept as given. Max 100 chars. | `missing_field` if empty or contains no letter or digit (`-`, `.`, `N/A`-style punctuation-only); too long -> `missing_field` with message |
 | course_code | trim, collapse internal whitespace, `mb_strtoupper`. Max 100 chars. | `missing_field` if empty |
 | role | trim + lowercase; must be `student`, `teacher` or `assistant` | `missing_field` (message: unknown role "x"; the closed reason list has no better code) |
@@ -118,7 +130,8 @@ Plausibility (also `bad_date`, message says which limit was hit):
 * every timestamp must lie between `1970-01-01T00:00:00Z` and `2100-01-01T00:00:00Z`
   (catches `0001-01-01`, `9999-12-31` placeholders and two-digit-year accidents);
 * `source_updated_at` must not be more than `MAX_FUTURE_SKEW` (default 24 hours) after the time
-  of the import. A future watermark would make every later correction of that enrolment
+  of the import (message: `... is more than 24 hours in the future (latest accepted: <UTC time>)`,
+  with the configured duration). A future watermark would make every later correction of that enrolment
   `stale_source` forever, so it is rejected instead of stored. The skew allows for clock
   differences between exporting systems.
 
@@ -302,19 +315,38 @@ php bin/sync create-schema
   the same shape reports what was applied.
 * Text: a summary (counts per action and reason, removals), then one line per row that is not
   `create`/`unchanged` with its line, physical line, action, reason and message, then removals.
-* `--rejects=<path>` writes the rejects CSV (8.1) as well.
-* stdout carries only the report; progress, warnings and errors go to stderr. No stack traces
-  for expected errors.
-* Exit codes: `0` completed (even if some rows were rejected), `2` invalid arguments,
-  `3` file error (missing, unreadable, empty, malformed CSV, missing columns, no valid rows on apply),
-  `4` database error, `5` concurrent import / outdated preview, `1` unexpected.
+* `--rejects=<path>` writes the rejects CSV (8.1) as well. It may not be the input file (exit 2).
+  It is opened before the import starts, so an unwritable path fails before anything is applied,
+  and written only once the import succeeded; a file this command created is removed again if
+  the import fails. If writing it fails after an apply, the import still happened: that is a
+  warning on stderr and exit 0.
+* Checks run cheapest first, before any import work: arguments (exit 2), the input file (exit 3;
+  it must exist, be readable and be a regular file, not a directory, device or pipe), the
+  rejects target (exit 2), then the configuration (exit 2).
+* stdout carries only the report, and only once the import succeeded (the report is spooled
+  until then); warnings and errors go to stderr. No stack traces for expected errors. A short
+  write to stdout or the rejects file is an error, never a silently truncated report.
+* Exit codes:
+
+  | code | meaning |
+  |---|---|
+  | 0 | completed, even if some rows were rejected |
+  | 2 | invalid arguments, or invalid configuration (a missing or malformed environment variable) |
+  | 3 | file error: missing, unreadable, not a regular file, empty, invalid encoding, malformed CSV, missing column, or nothing that can be applied (4.2) |
+  | 4 | database error |
+  | 5 | another import is running, or an outdated/expired preview token |
+  | 1 | unexpected error, or the report could not be written |
 
 ### 8.1 rejects.csv
 
-All `skip` and `conflict` rows: the original header and raw values, then `line`, `physical_line`,
-`action`, `reason`, `message`. UTF-8 with BOM (so Excel opens it correctly), every field quoted.
-Cells that start with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` to prevent formula
-injection when opened in a spreadsheet.
+All `skip` and `conflict` rows: the original header and raw values (padded to the header's
+width), then `_line`, `_physical_line`, `_action`, `_reason`, `_message` and `_extra_fields`.
+The `_` prefix keeps the added columns from colliding with the file's own (a file may have its own
+`message` column), and the column mapping ignores them, so a fixed rejects file can be imported
+again as it is. `_extra_fields` is a JSON array of values beyond the header's columns (empty when
+there are none), so nothing in a misaligned row is lost. UTF-8 with BOM (so Excel opens it
+correctly), every field quoted. Cells that start with `=`, `+`, `-`, `@`, tab, CR or LF are
+prefixed with `'` to prevent formula injection when opened in a spreadsheet.
 
 ## 9. HTTP API (JSON, `/api` prefix)
 
@@ -356,7 +388,9 @@ interface ImportPreview {
   id: string; file_name: string; file_sha256: string; created_at: string;
   total_rows: number;
   counts: { actions: Record<Action, number>; reasons: Record<Reason, number> };
-  removals: number; token: string; token_expires_at: string;
+  removals: number;
+  windows1252_rows: number;      // rows that were not valid UTF-8 and were read as Windows-1252
+  token: string; token_expires_at: string;
   status: 'previewed' | 'applied'; result: ApplyResult | null;
 }
 interface Change { field: string; from: string | null; to: string | null }
@@ -382,14 +416,20 @@ The API is unauthenticated and meant for local/trusted use (see DECISIONS.md).
 `php bin/mcp` speaks JSON-RPC 2.0 over stdio (MCP protocol version `2025-06-18`): `initialize`,
 `notifications/initialized`, `tools/list`, `tools/call`, `ping`. Two tools:
 
-* `preview_import {file_path}` -> counts per action and reason, removal count, up to 50 rows that need attention (skip, conflict, update) with messages and changes, and a token.
+* `preview_import {file_path}` -> counts per action and reason, removal count and the first 20
+  removals, `windows1252_rows`, up to 50 rows that need attention (skip, conflict, update) with
+  messages and changes, and a token.
 * `apply_import {file_path, token}` -> refused unless the token was issued by `preview_import`
   for a file with the same sha256 and the database has not changed since. Returns `ApplyResult`.
 
-stdout carries only protocol messages; logs go to stderr.
+`file_path` is resolved to its real path and must lie inside `MCP_FILE_ROOT` (default: the
+working directory), so `..` and symlinks cannot reach other files. stdout carries only protocol
+messages; logs go to stderr.
 
 ## 11. Configuration (environment variables)
 
 `DB_HOST`, `DB_PORT` (5432), `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `APP_SECRET`, `STORAGE_DIR` (`var`),
-`IMPORT_LOCK_TIMEOUT` (10), `PREVIEW_TOKEN_TTL` (1800), `MAX_FUTURE_SKEW` (86400 seconds). Missing DB settings are a configuration
-error with a clear message; nothing is hard-coded.
+`IMPORT_LOCK_TIMEOUT` (10; 0 = do not wait), `PREVIEW_TOKEN_TTL` (1800), `MAX_FUTURE_SKEW` (86400
+seconds), `MCP_FILE_ROOT` (working directory). Missing DB settings, or a malformed number, are a
+configuration error with a clear message (CLI exit 2); nothing is hard-coded. Without
+`APP_SECRET` no preview tokens can be issued: the CLI still works, the API and MCP refuse.

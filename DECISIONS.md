@@ -100,6 +100,9 @@ the row's message says so. When only the names would go back in time, the row is
   is worse than keeping two records.
 - Rejected as `invalid_email`, not repaired: `mailto:`, `Name <a@b>`, two `@`, trailing dots,
   several addresses in one cell. Each is ambiguous enough that a human should look.
+- Also rejected, although RFC 5321 allows them: IP-literal domains (`a@[192.0.2.1]`) and
+  one-letter top-level domains. Neither occurs in real student or staff addresses, and both are
+  typical of a truncated or mangled export.
 - Strictly, the local part of an address is case-sensitive (RFC 5321). In practice no SIS or
   LMS treats it that way, and Moodle lowercases emails too.
 
@@ -232,8 +235,18 @@ contain blank lines, so the data-row ordinal and the physical line can differ.
   would fail the same way and a single clear message is more useful.
 
 ### 5.3 Encodings and delimiters
-- Handled: UTF-8 with or without BOM, UTF-16 with BOM (Excel "Unicode text"), and a fallback to
-  Windows-1252 when the file is not valid UTF-8.
+- Handled: UTF-8 with or without BOM, UTF-16 with BOM (Excel "Unicode text"), and Windows-1252
+  (older Excel "CSV" on Windows).
+- Without a BOM there is no reliable way to tell UTF-8 from Windows-1252 for a whole file, so the
+  decision is made **per record**: a record that is valid UTF-8 is UTF-8 (a Windows-1252 text
+  with accents is almost never valid UTF-8 by accident), anything else is read as Windows-1252.
+  Deciding for the whole file would let one stray byte garble every correct name in it. The
+  preview says how many rows were read this way, so a human can check them.
+- A BOM is a promise. A file that starts with one but is not valid in that encoding is refused
+  as a whole, with the line, rather than guessed at.
+- **Corrupt input is never shorter input.** An invalid UTF-16 sequence or a failed read is a file
+  error, not the end of the file. Because apply removes enrolments missing from the file, reading
+  a file short would delete real data.
 - Delimiters `,` `;` tab and `|`, sniffed from the header. Excel's `sep=` line is honoured.
 - Backslash is not treated as an escape character, because RFC 4180 doesn't use one and PHP's
   default would corrupt names that contain `\"`.
@@ -296,19 +309,29 @@ the lock).
 ## 7. Interfaces
 
 ### 7.1 CLI output
-- `--format=json` prints exactly the brief's shape, streamed, so 200k rows fit in 128M.
+- `--format=json` prints exactly the brief's shape, streamed, so 200k rows fit in 128M. The report
+  reaches stdout only after the import succeeded, so a failure never leaves half a JSON document
+  for a script to misread.
 - Logs and errors go to stderr, so stdout stays machine-readable.
 - `text` is the default because a human runs the CLI more often than a script does.
 - Exit codes are documented in the README:
   - 0: the import ran, even if some rows were rejected; rejected rows are data, not a failure;
   - non-zero: usage, file, database or concurrency problems.
+- A missing or malformed environment variable is exit 2, like a bad argument, not 4 ("database
+  error"): it is fixed by changing how the command is run, not by looking at the database.
+- `--rejects` pointing at the input file is refused. Writing the rejects there would destroy the
+  export the user is trying to fix.
 
 ### 7.2 rejects.csv
-- Contains every `skip` and `conflict` row, with the original header and values plus `line`,
-  `physical_line`, `action`, `reason` and `message`, so it can be fixed in a spreadsheet and
-  re-imported.
-- Cells that begin with `=`, `+`, `-`, `@` are prefixed with `'` to prevent spreadsheet formula
-  injection.
+- Contains every `skip` and `conflict` row, with the original header and values plus `_line`,
+  `_physical_line`, `_action`, `_reason`, `_message` and `_extra_fields`, so it can be fixed in a
+  spreadsheet and re-imported as it is.
+- The added columns start with `_` because an export may have its own `line` or `message`
+  column. `_extra_fields` keeps values beyond the header's columns, so a misaligned row can be
+  repaired without going back to the original file.
+- Cells that begin with `=`, `+`, `-`, `@`, tab, CR or LF are prefixed with `'` to prevent
+  spreadsheet formula injection. This changes those values; a leading apostrophe is the
+  convention spreadsheets themselves use for "this is text".
 
 ### 7.3 API security
 The brief specifies no authentication, and the tool is described as an internal admin tool, so
