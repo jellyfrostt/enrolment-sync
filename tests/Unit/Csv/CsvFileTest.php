@@ -392,6 +392,29 @@ final class CsvFileTest extends TestCase
         CsvFile::open($this->temporaryFile($bytes));
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function utf16WithoutBom(): iterable
+    {
+        yield 'little endian' => ['UTF-16LE'];
+        yield 'big endian' => ['UTF-16BE'];
+    }
+
+    #[DataProvider('utf16WithoutBom')]
+    public function testUtf16WithoutAByteOrderMarkIsAClearFileError(string $encoding): void
+    {
+        $bytes = mb_convert_encoding(self::HEADER . "\r\n" . self::ROW . "\r\n", $encoding, 'UTF-8');
+
+        $this->expectException(CsvFormatException::class);
+        $this->expectExceptionMessage(
+            'The file looks like UTF-16 without a byte order mark (every other byte at its start is a NUL'
+            . ' byte). Save it as UTF-8, or as UTF-16 with a byte order mark, and import it again.',
+        );
+
+        CsvFile::open($this->temporaryFile($bytes));
+    }
+
     public function testMissingFileIsAFileError(): void
     {
         $this->expectException(FileException::class);

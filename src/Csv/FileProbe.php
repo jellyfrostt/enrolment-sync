@@ -65,6 +65,12 @@ final readonly class FileProbe
             }
             if ($size === 0) {
                 [$encoding, $bomLength] = self::bom($chunk);
+                if ($encoding === null && self::looksLikeUtf16($chunk)) {
+                    throw new CsvFormatException(
+                        'The file looks like UTF-16 without a byte order mark (every other byte at its start is a'
+                        . ' NUL byte). Save it as UTF-8, or as UTF-16 with a byte order mark, and import it again.',
+                    );
+                }
                 $chunk = substr($chunk, $bomLength);
                 $utf16 = $encoding === Encoding::Utf16Le || $encoding === Encoding::Utf16Be
                     ? new Utf16Validator($encoding)
@@ -171,6 +177,15 @@ final readonly class FileProbe
             str_starts_with($start, "\xFE\xFF") => [Encoding::Utf16Be, 2],
             default => [null, 0],
         };
+    }
+
+    /**
+     * UTF-16 text without a BOM: its first characters (the header, so ASCII) alternate with NUL
+     * bytes, "e\0m\0" (little endian) or "\0e\0m" (big endian). No CSV starts with NUL bytes.
+     */
+    private static function looksLikeUtf16(string $start): bool
+    {
+        return preg_match('/\A(?:[^\x00]\x00){4}|\A(?:\x00[^\x00]){4}/', $start) === 1;
     }
 
     /**
