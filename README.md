@@ -171,7 +171,8 @@ the same file.
   row. It works on an empty database or one without a schema.
 - One apply transaction under a PostgreSQL advisory lock. The plan is recomputed inside the lock
   from committed data, and SQL guards stop an older row overwriting a newer one. A second
-  concurrent import waits, then fails cleanly. Re-applying the same file changes nothing.
+  concurrent import waits for the first, and fails cleanly (exit 5, HTTP 409) only if that takes
+  longer than `IMPORT_LOCK_TIMEOUT`. Re-applying the same file changes nothing.
 - The file is the source of truth. Apply removes stored enrolments the file no longer contains;
   the preview lists them first. A rejected row never causes a removal: one that still names the
   same person and course protects the enrolment. A file with nothing that can be applied is
