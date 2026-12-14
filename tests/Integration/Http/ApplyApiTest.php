@@ -158,11 +158,20 @@ final class ApplyApiTest extends HttpTestCase
         self::assertSame(200, $this->applyPreview($preview)->status);
     }
 
-    public function testAFileWithoutValidRowsCannotBeApplied(): void
+    public function testAFileWithoutValidRowsCannotBeAppliedAndItsPreviewSaysSo(): void
     {
         $preview = self::json($this->upload(CsvBuilder::csv([['email' => 'not-an-email']])));
 
-        self::assertError(422, 'no_valid_rows', $this->applyPreview($preview));
+        self::assertSame(
+            ['code' => 'no_valid_rows', 'message' => 'Cannot apply "enrolments.csv": it has no valid rows that can be'
+                . ' applied (invalid rows and rows in a role conflict do not count). Applying it would delete every'
+                . ' stored enrolment that the file does not mention.'],
+            $preview['apply_refusal'],
+        );
+        $response = $this->applyPreview($preview);
+        self::assertError(422, 'no_valid_rows', $response);
+        self::assertIsArray($preview['apply_refusal']);
+        self::assertSame(self::errorMessage($response), $preview['apply_refusal']['message'] ?? null);
     }
 
     public function testReuploadingAfterApplyShowsEveryRowUnchangedOrTheSameRejection(): void

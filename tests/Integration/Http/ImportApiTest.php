@@ -24,7 +24,7 @@ final class ImportApiTest extends HttpTestCase
         self::assertSame('/api/imports/' . $preview['id'], $response->headers['Location'] ?? null);
         self::assertSame([
             'id', 'file_name', 'file_sha256', 'created_at', 'total_rows', 'counts', 'removals',
-            'windows1252_rows', 'token', 'token_expires_at', 'status', 'result',
+            'windows1252_rows', 'apply_refusal', 'token', 'token_expires_at', 'status', 'result',
         ], array_keys($preview));
         self::assertSame('enrolments_sample.csv', $preview['file_name']);
         self::assertSame(hash_file('sha256', self::SAMPLE), $preview['file_sha256']);
@@ -39,6 +39,7 @@ final class ImportApiTest extends HttpTestCase
         ], $preview['counts']);
         self::assertSame(0, $preview['removals']);
         self::assertSame(0, $preview['windows1252_rows']);
+        self::assertNull($preview['apply_refusal']);
         self::assertIsString($preview['token']);
         self::assertSame('2026-12-14T00:30:00+00:00', $preview['token_expires_at']);
         self::assertSame('previewed', $preview['status']);
