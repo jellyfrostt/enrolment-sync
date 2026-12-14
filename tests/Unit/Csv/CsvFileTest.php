@@ -217,6 +217,36 @@ final class CsvFileTest extends TestCase
         self::assertSame([4, 8], [$records[3]->line, $records[3]->physicalLine]);
     }
 
+    public function testCrLfAndCrOutsideQuotesAllEndARecordAndCountAsALine(): void
+    {
+        $bytes = self::HEADER . ",notes\n"
+            . self::ROW . ",one\r"
+            . self::ROW . ",two\n"
+            . self::ROW . ",\"a\rb\r\nc\"\r\n"
+            . self::ROW . ',four';
+
+        $records = $this->records(CsvFile::open($this->temporaryFile($bytes)));
+
+        self::assertSame(['one', 'two', "a\rb\r\nc", 'four'], array_map(
+            static fn (CsvRecord $record): string => $record->values[9],
+            $records,
+        ));
+        self::assertSame([2, 3, 4, 7], array_map(static fn (CsvRecord $r): int => $r->physicalLine, $records));
+    }
+
+    public function testCrLfSplitAcrossReadChunksIsOneLineBreak(): void
+    {
+        $header = self::HEADER . ",notes\r\n";
+        $long = self::ROW . ',' . str_repeat('x', 65536 - strlen($header) - strlen(self::ROW) - 2);
+        $bytes = $header . $long . "\r\n" . self::ROW . ",next\r\n";
+        self::assertSame("\r", $bytes[65535], 'the CR is the last byte of the first 64 KiB');
+
+        $records = $this->records(CsvFile::open($this->temporaryFile($bytes)));
+
+        self::assertCount(2, $records);
+        self::assertSame([3, 'next'], [$records[1]->physicalLine, $records[1]->values[9]]);
+    }
+
     public function testStrayQuoteInsideAnUnquotedFieldIsALiteralCharacter(): void
     {
         $bytes = self::HEADER . "\n" . str_replace('Doe', 'O"Brien', self::ROW) . "\n" . self::ROW . "\n";

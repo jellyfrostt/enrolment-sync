@@ -100,17 +100,17 @@ final readonly class CsvFile
      */
     private static function detectDelimiter(FileProbe $probe): array
     {
-        $stream = self::openDecoded($probe);
+        $lines = new LineReader(self::openDecoded($probe), RecordReader::MAX_RECORD_BYTES);
         try {
-            $first = fgets($stream, RecordReader::MAX_RECORD_BYTES);
-            if ($first !== false && preg_match('/^sep=(.)\r?\n?$/i', $first, $m) === 1) {
+            $first = $lines->next();
+            if ($first !== null && preg_match('/^sep=([^\r\n])\r?\n?$/i', $first, $m) === 1) {
                 return [$m[1], true];
             }
-            while ($first !== false && trim($first) === '') {
-                $first = fgets($stream, RecordReader::MAX_RECORD_BYTES);
+            while ($first !== null && trim($first) === '') {
+                $first = $lines->next();
             }
         } finally {
-            fclose($stream);
+            $lines->close();
         }
 
         $unquoted = preg_replace('/"[^"]*"/', '', (string) $first) ?? '';
@@ -125,15 +125,12 @@ final readonly class CsvFile
     }
 
     /**
-     * @return resource a stream that yields UTF-8 with LF or CRLF line endings
+     * @return resource a stream that yields UTF-8
      */
     private static function openDecoded(FileProbe $probe)
     {
-        $filters = [Windows1252Filter::NAME => Windows1252Filter::class, CrToLfFilter::NAME => CrToLfFilter::class];
-        foreach ($filters as $name => $class) {
-            if (!in_array($name, stream_get_filters(), true)) {
-                stream_filter_register($name, $class);
-            }
+        if (!in_array(Windows1252Filter::NAME, stream_get_filters(), true)) {
+            stream_filter_register(Windows1252Filter::NAME, Windows1252Filter::class);
         }
 
         $stream = $probe->openCopy();
@@ -146,9 +143,6 @@ final readonly class CsvFile
         };
         if ($filter !== null) {
             stream_filter_append($stream, $filter, STREAM_FILTER_READ);
-        }
-        if ($probe->crOnlyLineEndings) {
-            stream_filter_append($stream, CrToLfFilter::NAME, STREAM_FILTER_READ);
         }
 
         return $stream;

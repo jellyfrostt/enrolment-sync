@@ -10,16 +10,16 @@ use EnrolmentSync\Exception\CsvFormatException;
  * Splits a decoded stream into RFC 4180 records and remembers on which physical line each
  * record starts.
  *
- * Lines are read with fgets and joined while a quoted field is still open; the joined record
- * is then parsed by str_getcsv (no backslash escape). Tracking the quote state ourselves is
- * what lets us report unterminated quotes and oversized records instead of silently reading
- * the rest of the file into one field.
+ * Physical lines come from LineReader (CRLF, LF or a bare CR ends a line) and are joined
+ * while a quoted field is still open; the joined record is then parsed by str_getcsv (no
+ * backslash escape). Tracking the quote state ourselves is what lets us report unterminated
+ * quotes and oversized records instead of silently reading the rest of the file into one field.
  */
 final class RecordReader
 {
     public const int MAX_RECORD_BYTES = 1_048_576;
 
-    private int $physicalLine = 0;
+    private readonly LineReader $lines;
 
     /** Characters str_getcsv skips before an opening quote (never the delimiter itself). */
     private readonly string $leadingSpace;
@@ -27,22 +27,21 @@ final class RecordReader
     /**
      * @param resource $stream
      */
-    public function __construct(private $stream, private readonly string $delimiter)
+    public function __construct($stream, private readonly string $delimiter)
     {
+        $this->lines = new LineReader($stream, self::MAX_RECORD_BYTES + 1);
         $this->leadingSpace = str_replace($delimiter, '', " \t\v\f");
     }
 
     public function close(): void
     {
-        fclose($this->stream);
+        $this->lines->close();
     }
 
     /** Skips one physical line (the Excel "sep=" line). */
     public function skipLine(): void
     {
-        if (fgets($this->stream, self::MAX_RECORD_BYTES + 2) !== false) {
-            $this->physicalLine++;
-        }
+        $this->lines->next();
     }
 
     /**
@@ -50,13 +49,13 @@ final class RecordReader
      */
     public function next(): ?array
     {
-        $startLine = $this->physicalLine + 1;
+        $startLine = $this->lines->linesRead() + 1;
         $record = '';
         $inQuotes = false;
 
         while (true) {
-            $line = fgets($this->stream, self::MAX_RECORD_BYTES + 2);
-            if ($line === false) {
+            $line = $this->lines->next();
+            if ($line === null) {
                 // A record only continues onto a next line while a quoted field is open.
                 if ($inQuotes) {
                     throw new CsvFormatException(sprintf(
@@ -67,7 +66,6 @@ final class RecordReader
 
                 return null;
             }
-            $this->physicalLine++;
             $record .= $line;
             if (strlen($record) > self::MAX_RECORD_BYTES) {
                 throw new CsvFormatException(sprintf(
@@ -82,9 +80,7 @@ final class RecordReader
         }
 
         // Drop the record's own line ending; line breaks inside quoted fields stay.
-        if (str_ends_with($record, "\n")) {
-            $record = substr($record, 0, str_ends_with($record, "\r\n") ? -2 : -1);
-        }
+        $record = preg_replace('/(?:\r\n|\r|\n)\z/', '', $record) ?? $record;
         $values = array_map(
             static fn (?string $value): string => $value ?? '',
             str_getcsv($record, $this->delimiter, '"', ''),

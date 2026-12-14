@@ -10,8 +10,7 @@ use EnrolmentSync\Exception\OutputException;
 
 /**
  * One streaming pass over the raw bytes: SHA-256 of the file, its encoding (BOM, else
- * UTF-8 if every byte sequence is valid, else Windows-1252) and whether it uses
- * old Mac CR-only line endings. A file with a BOM must be valid in the encoding it names.
+ * UTF-8 if every byte sequence is valid, else Windows-1252). A file with a BOM must be valid in the encoding it names.
  *
  * The same pass copies the bytes to a private temporary file, and every later read uses that
  * copy (openCopy). So the hash and both planner passes see exactly the same bytes, even if
@@ -29,7 +28,6 @@ final readonly class FileProbe
         public string $sha256,
         public Encoding $encoding,
         public int $bomLength,
-        public bool $crOnlyLineEndings,
         private mixed $copy,
     ) {
     }
@@ -51,8 +49,6 @@ final readonly class FileProbe
         $bomLength = 0;
         $validUtf8 = true;
         $carry = '';
-        $sawLf = false;
-        $sawCr = false;
         $size = 0;
         $utf16 = null;
 
@@ -73,8 +69,6 @@ final readonly class FileProbe
                 $utf16->check($chunk);
                 continue;
             }
-            $sawLf = $sawLf || str_contains($chunk, "\n");
-            $sawCr = $sawCr || str_contains($chunk, "\r");
             if ($validUtf8) {
                 [$validUtf8, $carry] = self::checkUtf8($carry . $chunk);
             }
@@ -94,7 +88,6 @@ final readonly class FileProbe
             hash_final($hash),
             $encoding ?? ($validUtf8 ? Encoding::Utf8 : Encoding::Windows1252),
             $bomLength,
-            $sawCr && !$sawLf,
             $copy,
         );
     }
