@@ -178,7 +178,8 @@ final class McpImportTest extends IntegrationTestCase
     public function testMissingFilesAndDirectoriesAreToolErrors(): void
     {
         foreach (['nope.csv', 'sample'] as $path) {
-            self::assertRefused('invalid_file', $this->call(self::REPOSITORY, 'preview_import', ['file_path' => $path]));
+            $response = $this->call(self::REPOSITORY, 'preview_import', ['file_path' => $path]);
+            self::assertRefused('invalid_file', $response);
         }
         self::assertRefused('invalid_file', $this->call(self::REPOSITORY, 'apply_import', [
             'file_path' => 'sample',
