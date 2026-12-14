@@ -1,0 +1,29 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use EnrolmentSync\Exception\ConfigurationException;
+use EnrolmentSync\Mcp\FileRoot;
+use EnrolmentSync\Mcp\ImportTools;
+use EnrolmentSync\Mcp\StdioServer;
+use EnrolmentSync\ServiceFactory;
+
+// stdout carries only protocol messages, so PHP warnings must never be printed there.
+ini_set('display_errors', 'stderr');
+
+require __DIR__ . '/../vendor/autoload.php';
+
+try {
+    $services = ServiceFactory::fromEnvironment();
+    if ($services->config->appSecret === null) {
+        throw new ConfigurationException('APP_SECRET is not set; apply_import needs signed preview tokens.');
+    }
+    $root = FileRoot::at((string) (getenv('MCP_FILE_ROOT') ?: getcwd()));
+} catch (ConfigurationException $e) {
+    fwrite(STDERR, 'enrolment-sync mcp: ' . $e->getMessage() . PHP_EOL);
+    exit(1);
+}
+
+fwrite(STDERR, sprintf('enrolment-sync mcp: ready; files are read from %s%s', $root->path, PHP_EOL));
+(new StdioServer(new ImportTools($services->importService(), $root), STDERR))->run(STDIN, STDOUT);
