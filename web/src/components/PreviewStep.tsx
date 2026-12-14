@@ -1,0 +1,40 @@
+import type { ApplyResult, ImportPreview } from '../api/types.ts';
+import { describePlan, formatCount, rejectedCount } from '../domain/summary.ts';
+import { ApplyPanel } from './ApplyPanel.tsx';
+import { RejectsLink } from './RejectsLink.tsx';
+import { RemovalsPanel } from './RemovalsPanel.tsx';
+import { RowsBrowser } from './RowsBrowser.tsx';
+import { StepHeading } from './StepHeading.tsx';
+import { Timestamp } from './Timestamp.tsx';
+
+interface Props {
+  file: File;
+  preview: ImportPreview;
+  onApplied: (result: ApplyResult) => void;
+  onPreviewed: (file: File, preview: ImportPreview) => void;
+  onStartOver: () => void;
+}
+
+/** Step 2: what the import will do and why, before anything is written. */
+export function PreviewStep({ file, preview, onApplied, onPreviewed, onStartOver }: Props) {
+  return (
+    <section aria-labelledby="preview-heading">
+      <StepHeading id="preview-heading">Preview of {preview.file_name}</StepHeading>
+      <p className="meta">
+        {formatCount(preview.total_rows)} data rows · previewed <Timestamp value={preview.created_at} /> ·
+        nothing has been written yet
+      </p>
+      <p className="plan-summary">{describePlan(preview.counts.actions, preview.removals)}</p>
+      <div className="actions">
+        <RejectsLink importId={preview.id} count={rejectedCount(preview.counts.actions)} />
+        <button type="button" onClick={onStartOver}>
+          Choose a different file
+        </button>
+      </div>
+
+      <RowsBrowser preview={preview} />
+      <RemovalsPanel importId={preview.id} count={preview.removals} />
+      <ApplyPanel file={file} preview={preview} onApplied={onApplied} onPreviewed={onPreviewed} />
+    </section>
+  );
+}
