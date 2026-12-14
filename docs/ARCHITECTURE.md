@@ -277,9 +277,29 @@ injection when opened in a spreadsheet.
 | `POST /api/imports` (multipart, field `file`) | upload + preview. 201 `ImportPreview` |
 | `GET /api/imports/{id}` | `ImportPreview` again |
 | `GET /api/imports/{id}/rows?action=&reason=&q=&offset=0&limit=50` | `{"total":n,"offset":0,"limit":50,"rows":[PreviewRow]}` |
-| `GET /api/imports/{id}/removals?offset=&limit=` | `{"total":n,"rows":[{email,course_code,role}]}` |
+| `GET /api/imports/{id}/removals?offset=0&limit=50` | `{"total":n,"offset":0,"limit":50,"rows":[{email,course_code,role}]}`, ordered by email, course_code |
 | `GET /api/imports/{id}/rejects.csv` | the rejects CSV, `Content-Disposition: attachment; filename="rejects.csv"` |
-| `POST /api/imports/{id}/apply` body `{"token":"..."}` | 200 `ApplyResult`; 409 lock busy / outdated preview; 422 no valid rows |
+| `POST /api/imports/{id}/apply` body `{"token":"..."}` | 200 `ApplyResult`; 409 lock busy / outdated or expired preview; 422 no valid rows |
+
+Filters: `action` and `reason` take one value each and combine with AND; `q` is a case-insensitive
+substring match on email or course_code. `limit` is capped at 500.
+
+Errors are always `{"error":{"code":"...","message":"..."}}` with these codes:
+
+| HTTP | code | when |
+|---|---|---|
+| 400 | `invalid_request` | missing upload field, bad query parameter, malformed JSON body |
+| 404 | `not_found` | unknown route or import id |
+| 409 | `import_locked` | another import is being applied |
+| 409 | `preview_outdated` | the database changed since this preview, or the file differs from the token's |
+| 409 | `preview_expired` | the token's expiry passed |
+| 409 | `already_applied` | this preview was already applied |
+| 413 | `file_too_large` | upload exceeds the configured limit |
+| 422 | `invalid_file` | missing/empty/unreadable file, malformed CSV, missing required column |
+| 422 | `no_valid_rows` | apply refused because the file has no valid rows |
+| 422 | `invalid_token` | token missing, malformed or signature invalid |
+| 500 | `internal_error` | anything unexpected (details go to the server log, not the response) |
+| 503 | `database_unavailable` | the database cannot be reached |
 
 ```ts
 type Action = 'create' | 'update' | 'unchanged' | 'skip' | 'conflict';
