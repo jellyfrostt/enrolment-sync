@@ -14,17 +14,12 @@ use PDO;
  * source_updated_at is not newer and whose values actually differ, so even a stale plan
  * could neither go back in time nor touch updated_at of an identical row.
  *
- * Statistics: autovacuum cannot analyse rows that are not committed yet, so after this transaction
- * writes many rows into a nearly empty table, PostgreSQL still plans as if the table were empty.
- * - The foreign-key check of each new enrolment (SELECT ... FROM people WHERE id = $1) is planned
- *   once per connection and cached. Planned against a tiny people table it is a sequential scan,
- *   and every later check scans all people again. ANALYZE people after writing them makes
- *   PostgreSQL plan it again, now with an index scan (this matters for the long-lived MCP
- *   connection, whose cached plan may come from an earlier import).
- * - ANALYZE enrolments at the end gives the next preview or import correct statistics at once,
- *   instead of whenever autovacuum gets to it. Planned with "enrolments is empty", the per-chunk
- *   lookup joins on course_code first, which multiplies rows when few courses are shared by many
- *   people, and a 200,000-row dry run took minutes instead of seconds.
+ * Statistics: autovacuum only analyses committed rows, so right after an import that filled a
+ * nearly empty table PostgreSQL would still plan the next preview or import as if the table were
+ * empty. The per-chunk lookup then joins enrolments on course_code first, which multiplies rows
+ * when many people share a few courses: a 200,000-row dry run straight after such an apply did
+ * not finish in 3 minutes (46 s with fresh statistics). So an apply that changed rows ends with
+ * ANALYZE, inside its transaction, and commits correct statistics with the data.
  */
 final class ChangeWriter
 {
@@ -80,13 +75,14 @@ final class ChangeWriter
      */
     public function write(PlannedWrites $writes): int
     {
-        $people = $this->executeAll(self::UPSERT_PEOPLE, $writes->people(self::BATCH_SIZE));
-        $this->analyzeIfChanged('people', $people);
-        $removed = $this->executeAll(self::DELETE_ENROLMENTS, $writes->removals(self::BATCH_SIZE));
-        $enrolments = $this->executeAll(self::UPSERT_ENROLMENTS, $writes->enrolments(self::BATCH_SIZE));
-        $this->analyzeIfChanged('enrolments', $removed + $enrolments);
+        $changed = $this->executeAll(self::UPSERT_PEOPLE, $writes->people(self::BATCH_SIZE))
+            + $this->executeAll(self::DELETE_ENROLMENTS, $writes->removals(self::BATCH_SIZE))
+            + $this->executeAll(self::UPSERT_ENROLMENTS, $writes->enrolments(self::BATCH_SIZE));
+        if ($changed > 0) {
+            $this->pdo->exec('ANALYZE people, enrolments');
+        }
 
-        return $people + $removed + $enrolments;
+        return $changed;
     }
 
     /**
@@ -104,12 +100,5 @@ final class ChangeWriter
         }
 
         return $changed;
-    }
-
-    private function analyzeIfChanged(string $table, int $changedRows): void
-    {
-        if ($changedRows > 0) {
-            $this->pdo->exec('ANALYZE ' . $table);
-        }
     }
 }
