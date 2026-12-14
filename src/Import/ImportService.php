@@ -1,0 +1,201 @@
+<?php
+
+declare(strict_types=1);
+
+namespace EnrolmentSync\Import;
+
+use DateTimeImmutable;
+use EnrolmentSync\Clock\Clock;
+use EnrolmentSync\Csv\CsvFile;
+use EnrolmentSync\Database\Database;
+use EnrolmentSync\Database\Schema;
+use EnrolmentSync\Exception\ConfigurationException;
+use EnrolmentSync\Exception\CsvFormatException;
+use EnrolmentSync\Exception\DatabaseException;
+use EnrolmentSync\Exception\FileException;
+use EnrolmentSync\Exception\ImportBusyException;
+use EnrolmentSync\Exception\NoValidRowsException;
+use EnrolmentSync\Exception\PreviewTokenException;
+use EnrolmentSync\Validation\RowValidator;
+use PDO;
+
+/**
+ * The one entry point the CLI, HTTP API and MCP server use (ARCHITECTURE §1, §6).
+ *
+ * Both operations read the file twice (InFileIndex, then Planner) and stream every
+ * classified row to a RowSink in file order; neither keeps the rows in memory.
+ */
+final class ImportService
+{
+    /** Key of the transaction-level advisory lock that serialises applies. */
+    public const int LOCK_KEY = 4_206_524_151;
+
+    private const int LOCK_RETRY_MICROSECONDS = 100_000;
+
+    public function __construct(
+        private readonly Database $database,
+        private readonly Schema $schema,
+        private readonly PreviewTokens $tokens,
+        private readonly Clock $clock,
+        private readonly int $lockTimeoutSeconds,
+        private readonly int $maxFutureSkewSeconds = RowValidator::DEFAULT_MAX_FUTURE_SKEW_SECONDS,
+        private readonly RemovalScanner $removalScanner = new RemovalScanner(),
+    ) {
+    }
+
+    /**
+     * Classifies the file against the database without writing anything (no tables, no log rows).
+     * A database without the schema counts as empty.
+     *
+     * @throws FileException|CsvFormatException|DatabaseException
+     */
+    public function preview(
+        string $path,
+        string $fileName,
+        RowSink $sink,
+        ?RemovalSink $removals = null,
+    ): PreviewSummary {
+        $now = $this->clock->now();
+        $validator = new RowValidator($now, $this->maxFutureSkewSeconds);
+        $file = CsvFile::open($path);
+        $index = InFileIndex::build($file, $validator);
+
+        return $this->database->readOnly(function (PDO $pdo) use (
+            $file,
+            $index,
+            $validator,
+            $fileName,
+            $sink,
+            $removals,
+        ): PreviewSummary {
+            $state = $this->schema->exists($pdo) ? new PostgresStoredState($pdo) : new EmptyStoredState();
+            $revision = $state->revision();
+            $counts = (new Planner($validator))->plan($file, $index, $state, null, $sink);
+            $removalCount = $this->removalScanner->scan($index, $state, $removals, null);
+
+            return new PreviewSummary(
+                $fileName,
+                $file->sha256(),
+                $this->clock->now(),
+                $index->totalRows(),
+                $counts,
+                $removalCount,
+                $revision,
+                $this->tokens->issue($file->sha256(), $revision),
+            );
+        });
+    }
+
+    /**
+     * Makes the database match the file, in one transaction under the import lock.
+     * The plan is recomputed inside the lock; a token, when given, must match the file and
+     * the database revision it was issued for. Creates the schema if it does not exist.
+     *
+     * @throws FileException|CsvFormatException|NoValidRowsException|DatabaseException
+     * @throws ImportBusyException|PreviewTokenException|ConfigurationException
+     */
+    public function apply(
+        string $path,
+        string $fileName,
+        Origin $origin,
+        ?string $token,
+        RowSink $sink,
+        ?RemovalSink $removals = null,
+    ): ApplyResult {
+        $startedAt = $this->clock->now();
+        $validator = new RowValidator($startedAt, $this->maxFutureSkewSeconds);
+        $file = CsvFile::open($path);
+        $index = InFileIndex::build($file, $validator);
+        if ($index->validRows() === 0) {
+            throw new NoValidRowsException(sprintf(
+                'Refusing to apply "%s": it has no valid rows, and applying it would remove every stored enrolment.',
+                $fileName,
+            ));
+        }
+
+        return $this->database->transaction(
+            function (PDO $pdo) use (
+                $file,
+                $index,
+                $validator,
+                $fileName,
+                $origin,
+                $token,
+                $sink,
+                $removals,
+                $startedAt,
+            ): ApplyResult {
+                $this->acquireLock($pdo);
+                $this->schema->create($pdo);
+                $state = new PostgresStoredState($pdo);
+                if ($token !== null) {
+                    $this->tokens->verify($token, $file->sha256(), $state->revision());
+                }
+
+                $writer = new ChangeWriter($pdo);
+                $counts = (new Planner($validator))->plan($file, $index, $state, $writer, $sink);
+                $removed = $this->removalScanner->scan($index, $state, $removals, $writer);
+                $writer->assertNoPlaceholdersLeft();
+                if ($writer->changedRows() > 0) {
+                    $pdo->exec('UPDATE sync_state SET revision = revision + 1 WHERE id = 1');
+                }
+                $finishedAt = $this->clock->now();
+                $runId = $this->recordRun($pdo, $startedAt, $finishedAt, $origin, $fileName, $file, $counts, $removed);
+
+                return new ApplyResult(
+                    $runId,
+                    $finishedAt,
+                    $index->totalRows(),
+                    $counts,
+                    $removed,
+                    $state->revision(),
+                );
+            },
+        );
+    }
+
+    private function acquireLock(PDO $pdo): void
+    {
+        $deadline = hrtime(true) + $this->lockTimeoutSeconds * 1_000_000_000;
+        $statement = $pdo->prepare('SELECT pg_try_advisory_xact_lock(?::bigint)::int');
+        while (true) {
+            $statement->execute([self::LOCK_KEY]);
+            if ((int) $statement->fetchColumn() === 1) {
+                return;
+            }
+            if (hrtime(true) >= $deadline) {
+                throw new ImportBusyException('Another import is running. Try again when it has finished.');
+            }
+            usleep(self::LOCK_RETRY_MICROSECONDS);
+        }
+    }
+
+    private function recordRun(
+        PDO $pdo,
+        DateTimeImmutable $startedAt,
+        DateTimeImmutable $finishedAt,
+        Origin $origin,
+        string $fileName,
+        CsvFile $file,
+        Counts $counts,
+        int $removed,
+    ): int {
+        $statement = $pdo->prepare(<<<'SQL'
+            INSERT INTO import_runs
+                (started_at, finished_at, origin, file_name, file_sha256, dry_run, status, counts, removed)
+            VALUES (?, ?, ?, ?, ?, false, 'applied', ?::jsonb, ?)
+            RETURNING id
+            SQL);
+        $statement->execute([
+            $startedAt->format('Y-m-d H:i:s.uP'),
+            $finishedAt->format('Y-m-d H:i:s.uP'),
+            $origin->value,
+            $fileName,
+            $file->sha256(),
+            json_encode($counts->toArray(), JSON_THROW_ON_ERROR),
+            $removed,
+        ]);
+
+        return (int) $statement->fetchColumn();
+    }
+}
