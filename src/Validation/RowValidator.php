@@ -57,7 +57,8 @@ final class RowValidator
 
         $fieldCount = count($record->values);
         $headerCount = $columns->headerCount();
-        if ($fieldCount < $headerCount) {
+        // Missing trailing fields of unknown columns count as empty; a missing required column does not.
+        if ($fieldCount < $columns->requiredFieldCount()) {
             return $reject(Reason::MissingField, sprintf(
                 'row has %d fields but the header has %d',
                 $fieldCount,

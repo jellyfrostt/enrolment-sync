@@ -86,6 +86,15 @@ final readonly class ColumnMap
         return count($this->header);
     }
 
+    /**
+     * Fields a record needs to have every required column: the position of the last one, plus 1.
+     * Unknown columns after it (e.g. "notes") may be left out, as exporters drop trailing empty fields.
+     */
+    public function requiredFieldCount(): int
+    {
+        return max($this->indexes) + 1;
+    }
+
     /** The raw value of a canonical column, or null when the record is too short to have it. */
     public function value(CsvRecord $record, string $column): ?string
     {

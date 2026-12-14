@@ -303,6 +303,31 @@ final class RowValidatorTest extends TestCase
         self::assertSame('CS101', $rejection->courseCode);
     }
 
+    public function testARowMayLeaveOutTrailingColumnsThatAreNotRequired(): void
+    {
+        $header = [...self::HEADER, 'comment'];
+        $values = array_values(self::GOOD);
+        array_pop($values); // no notes, no comment: exporters drop trailing empty fields
+
+        $row = $this->validator()->validate(new CsvRecord(1, 2, $values), ColumnMap::fromHeader($header));
+
+        self::assertInstanceOf(ValidRow::class, $row);
+        self::assertSame('jane.doe@example.com', $row->email);
+    }
+
+    public function testARowThatLeavesOutARequiredTrailingColumnIsMissingField(): void
+    {
+        // notes before source_updated_at, so the short row loses a required column
+        $header = ['notes', ...array_slice(self::HEADER, 0, 9)];
+        $values = ['anything', ...array_slice(array_values(self::GOOD), 0, 8)];
+
+        $rejection = $this->validator()->validate(new CsvRecord(1, 2, $values), ColumnMap::fromHeader($header));
+
+        self::assertInstanceOf(Rejection::class, $rejection);
+        self::assertSame(Reason::MissingField, $rejection->reason);
+        self::assertSame('row has 9 fields but the header has 10', $rejection->message());
+    }
+
     public function testExtraEmptyFieldsAreIgnored(): void
     {
         $values = array_values(self::GOOD);

@@ -49,6 +49,20 @@ final class RejectsReimportTest extends IntegrationTestCase
         self::assertSame(['1 create ok', '2 create ok'], $sink->summary());
     }
 
+    public function testRowsWithoutTheTrailingNotesFieldAreImportedAndRejectsArePaddedToTheHeader(): void
+    {
+        $csv = 'email,first_name,last_name,course_code,role,starts_at,ends_at,status,source_updated_at,notes' . "\n"
+            . 'ok@example.com,Ana,Smith,' . self::ROW . "\n"
+            . 'typo@example,Ben,Jones,' . self::ROW . "\n";
+
+        self::assertSame(['1 create ok', '2 skip invalid_email'], $this->preview($csv)->summary());
+        $lines = explode("\r\n", rtrim($this->rejectsOf($csv), "\r\n"));
+        self::assertStringStartsWith(
+            '"typo@example","Ben","Jones","CS101","student","2026-03-01","2026-11-01","active","2026-02-01","","2",',
+            $lines[1],
+        );
+    }
+
     private function rejectsOf(string $csv): string
     {
         $stream = fopen('php://memory', 'w+b');
