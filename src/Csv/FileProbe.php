@@ -52,7 +52,7 @@ final readonly class FileProbe
         $size = 0;
         $utf16 = null;
 
-        while (($chunk = fread($handle, self::CHUNK_BYTES)) !== false && $chunk !== '') {
+        while (($chunk = self::read($handle, $path)) !== '') {
             hash_update($hash, $chunk);
             if (@fwrite($copy, $chunk) !== strlen($chunk)) {
                 throw new OutputException('Cannot write the temporary copy of the file (is the disk full?).');
@@ -129,6 +129,23 @@ final readonly class FileProbe
         }
 
         return $handle;
+    }
+
+    /**
+     * The next chunk, or '' at the end of the file. A failed read is an error, not the end.
+     *
+     * @param resource $handle
+     * @throws FileException
+     */
+    private static function read($handle, string $path): string
+    {
+        error_clear_last();
+        $chunk = @fread($handle, self::CHUNK_BYTES);
+        if ($chunk === false || error_get_last() !== null) {
+            throw new FileException(sprintf('File "%s" could not be read to the end.', $path));
+        }
+
+        return $chunk;
     }
 
     /**

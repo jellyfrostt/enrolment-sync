@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace EnrolmentSync\Csv;
 
+use EnrolmentSync\Exception\CsvFormatException;
+
 /**
  * Splits a stream into physical lines. CRLF, LF and a bare CR each end a line, so files with
  * mixed line endings (an LF file with one old Mac CR line) are read line by line. Each line
@@ -26,7 +28,8 @@ final class LineReader
 
     /**
      * @param resource $stream
-     * @param int $maxLineBytes a longer line is returned in pieces of this size
+     * @param int $maxLineBytes how far to buffer while looking for a line ending; without one in
+     *                          sight, a piece of this size is returned (and the caller rejects it)
      */
     public function __construct(private $stream, private readonly int $maxLineBytes)
     {
@@ -76,11 +79,25 @@ final class LineReader
         return $line;
     }
 
-    /** Appends the next chunk of the stream to the unread part of the buffer. */
+    /**
+     * Appends the next chunk of the stream to the unread part of the buffer.
+     *
+     * A failed read (for example a decoding stream filter that hits invalid bytes) is an error,
+     * never the end of the file: taking it for the end would make every later row a removal.
+     *
+     * @throws CsvFormatException
+     */
     private function fill(): void
     {
-        $chunk = fread($this->stream, self::CHUNK_BYTES);
-        if ($chunk === false || ($chunk === '' && feof($this->stream))) {
+        error_clear_last();
+        $chunk = @fread($this->stream, self::CHUNK_BYTES);
+        if ($chunk === false || error_get_last() !== null) {
+            throw new CsvFormatException(sprintf(
+                'The file could not be read after line %d: it has bytes that are not valid in its encoding.',
+                $this->linesRead,
+            ));
+        }
+        if ($chunk === '' && feof($this->stream)) {
             $this->atEnd = true;
 
             return;

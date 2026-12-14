@@ -6,6 +6,7 @@ declare(strict_types=1);
 // /api or not, goes through the kernel (unknown paths are a JSON 404). One access-log line
 // per request goes to stderr: method, path (no query string, which may hold an email), status, ms.
 
+use EnrolmentSync\ErrorHandler;
 use EnrolmentSync\Http\Kernel;
 use EnrolmentSync\Http\Request;
 use EnrolmentSync\ServiceFactory;
@@ -14,6 +15,7 @@ $startedAt = hrtime(true);
 // Relative settings such as STORAGE_DIR=var resolve against the project root, as for bin/sync.
 chdir(dirname(__DIR__));
 require dirname(__DIR__) . '/vendor/autoload.php';
+ErrorHandler::install();
 
 $log = fopen('php://stderr', 'wb');
 assert($log !== false);
