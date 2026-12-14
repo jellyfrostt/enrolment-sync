@@ -60,9 +60,9 @@ final readonly class ColumnMap
             }
             if (isset($indexes[$canonical])) {
                 throw new CsvFormatException(sprintf(
-                    'Columns "%s" and "%s" both map to %s.',
-                    $header[$indexes[$canonical]],
-                    $name,
+                    'Columns %s and %s both map to %s.',
+                    Text::quote($header[$indexes[$canonical]]),
+                    Text::quote($name),
                     $canonical,
                 ));
             }
@@ -74,7 +74,7 @@ final readonly class ColumnMap
             throw new CsvFormatException(sprintf(
                 'Missing required column(s): %s. Found: %s.',
                 implode(', ', $missing),
-                implode(', ', array_map(static fn (string $name): string => '"' . $name . '"', $header)),
+                implode(', ', array_map(Text::quote(...), $header)),
             ));
         }
 

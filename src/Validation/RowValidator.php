@@ -100,22 +100,22 @@ final class RowValidator
             try {
                 $times[$column] = $this->dates->parse($raw);
             } catch (InvalidDateTime $e) {
-                $problem(Reason::BadDate, sprintf('%s "%s" %s', $column, $raw, $e->getMessage()));
+                $problem(Reason::BadDate, sprintf('%s %s %s', $column, Text::quote($raw), $e->getMessage()));
             }
         }
         if (isset($times['source_updated_at']) && $times['source_updated_at'] > $this->latestSourceUpdatedAt) {
             $problem(Reason::BadDate, sprintf(
-                'source_updated_at "%s" is in the future (later than %s)',
-                Text::trim($value('source_updated_at')),
+                'source_updated_at %s is in the future (later than %s)',
+                Text::quote(Text::trim($value('source_updated_at'))),
                 Timestamp::toIso($this->latestSourceUpdatedAt),
             ));
             unset($times['source_updated_at']);
         }
         if (isset($times['starts_at'], $times['ends_at']) && $times['ends_at'] < $times['starts_at']) {
             $problem(Reason::EndsBeforeStart, sprintf(
-                'ends_at "%s" is before starts_at "%s"',
-                Text::trim($value('ends_at')),
-                Text::trim($value('starts_at')),
+                'ends_at %s is before starts_at %s',
+                Text::quote(Text::trim($value('ends_at'))),
+                Text::quote(Text::trim($value('starts_at'))),
             ));
         }
 
@@ -148,7 +148,7 @@ final class RowValidator
         return match (true) {
             $value === '' => $column . ' is empty',
             in_array($value, $allowed, true) => null,
-            default => sprintf('unknown %s "%s" (expected %s)', $column, $value, implode(', ', $allowed)),
+            default => sprintf('unknown %s %s (expected %s)', $column, Text::quote($value), implode(', ', $allowed)),
         };
     }
 }

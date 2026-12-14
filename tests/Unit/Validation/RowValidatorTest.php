@@ -156,6 +156,31 @@ final class RowValidatorTest extends TestCase
         }
     }
 
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function controlCharactersInMessages(): iterable
+    {
+        yield 'role' => [['role' => "stu\x00dent"], 'unknown role "stu\\u0000dent"'];
+        yield 'status' => [['status' => "act\u{0085}ive"], 'unknown status "act\\u0085ive"'];
+        yield 'email' => [['email' => "a\x1B@example.com"], 'email "a\\u001B@example.com"'];
+        yield 'date' => [['starts_at' => "2026-03-01\x00"], 'starts_at "2026-03-01\\u0000"'];
+        yield 'name' => [['first_name' => "\x00-\x00"], 'first_name "-" has no letters'];
+    }
+
+    /**
+     * @param array<string, string> $overrides
+     */
+    #[DataProvider('controlCharactersInMessages')]
+    public function testMessagesShowControlCharactersEscaped(array $overrides, string $message): void
+    {
+        $rejection = $this->validate($overrides + self::GOOD);
+
+        self::assertInstanceOf(Rejection::class, $rejection);
+        self::assertStringContainsString($message, $rejection->message());
+        self::assertDoesNotMatchRegularExpression('/[\x00-\x1F\x7F]|\xC2[\x80-\x9F]/', $rejection->message());
+    }
+
     public function testFutureStartAndEndAreFine(): void
     {
         $row = $this->validate(['starts_at' => '2030-01-01', 'ends_at' => '2099-12-31'] + self::GOOD);

@@ -25,6 +25,11 @@ final class NormalisationTest extends TestCase
         yield 'only whitespace' => ["\u{00A0} \u{200B}", ''];
     }
 
+    public function testQuoteEscapesControlCharacters(): void
+    {
+        self::assertSame('"a\\u0000b\\u0085\\u001Bc\\u000A"', Text::quote("a\x00b\u{0085}\x1Bc\n"));
+    }
+
     #[DataProvider('trims')]
     public function testTrimIsUnicodeAware(string $raw, string $expected): void
     {
@@ -67,6 +72,7 @@ final class NormalisationTest extends TestCase
         yield 'domain without dot' => ['john@localhost', 'domain has no dot'];
         yield 'double dot' => ['john..x@example.com', 'not a valid address'];
         yield 'control character' => ["john\x01@example.com", 'control'];
+        yield 'C1 control character' => ["john\u{0081}@example.com", 'control'];
         yield 'empty local part' => ['@example.com', 'not a valid address'];
     }
 
@@ -95,6 +101,7 @@ final class NormalisationTest extends TestCase
         yield 'whitespace collapsed' => ["  Ana \t  Maria\u{00A0} ", 'Ana Maria'];
         yield 'newline becomes space' => ["Ana\nMaria", 'Ana Maria'];
         yield 'control characters removed' => ["Ana\x00Maria\x07", 'AnaMaria'];
+        yield 'C1 control characters removed' => ["Ana\u{0080}Maria\u{009F}", 'AnaMaria'];
         yield 'unicode upper' => ['ÉMILIE', 'Émilie'];
         yield 'macron lower' => ['māori', 'Māori'];
         yield 'no case letters unchanged' => ['李', '李'];
@@ -151,6 +158,7 @@ final class NormalisationTest extends TestCase
         yield 'unicode upper' => ['écon1', 'ÉCON1', null];
         yield 'empty' => ['  ', '', 'course_code is empty'];
         yield 'control character' => ["CS\x00101", "CS\x00101", 'control characters'];
+        yield 'C1 control character' => ["CS\u{0090}101", "CS\u{0090}101", 'control characters'];
         yield 'too long' => [str_repeat('x', 101), str_repeat('X', 101), 'longer than 100'];
     }
 

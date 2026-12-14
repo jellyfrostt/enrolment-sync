@@ -41,9 +41,10 @@ final class PersonName
     {
         return match (true) {
             $name === '' => sprintf('%s is empty', $field),
-            preg_match('/[\p{L}\p{N}]/u', $name) !== 1 => sprintf('%s "%s" has no letters or digits', $field, $name),
+            preg_match('/[\p{L}\p{N}]/u', $name) !== 1
+                => sprintf('%s %s has no letters or digits', $field, Text::quote($name)),
             in_array(mb_strtolower($name), self::PLACEHOLDERS, true)
-                => sprintf('%s "%s" is a placeholder, not a name', $field, $name),
+                => sprintf('%s %s is a placeholder, not a name', $field, Text::quote($name)),
             mb_strlen($name) > self::MAX_LENGTH => sprintf('%s is longer than %d characters', $field, self::MAX_LENGTH),
             default => null,
         };

@@ -314,6 +314,14 @@ final class CsvFileTest extends TestCase
         ));
     }
 
+    public function testHeaderNamesInFileErrorsShowControlCharactersEscaped(): void
+    {
+        $this->expectException(CsvFormatException::class);
+        $this->expectExceptionMessage('Found: "email", "na\\u0000me".');
+
+        CsvFile::open($this->temporaryFile("email,na\x00me\n"));
+    }
+
     public function testTwoColumnsWithTheSameMeaningAreAFileError(): void
     {
         $this->expectException(CsvFormatException::class);

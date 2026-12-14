@@ -42,7 +42,7 @@ final class Email
             default => null,
         };
 
-        return $why === null ? null : sprintf('email "%s" %s', $email, $why);
+        return $why === null ? null : sprintf('email %s %s', Text::quote($email), $why);
     }
 
     /** filter_var only understands punycode domains, so validate the ASCII form. */
