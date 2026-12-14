@@ -19,9 +19,13 @@ for them, because they have no line.
 *Decision:* **they are deleted on apply**, which is the literal reading of the rule. Because deletion
 is the riskiest thing the tool does, it is guarded:
 - An enrolment is protected if **any** row in the file, valid or not, normalises to its
-  (email, course) key. A typo in one column must not delete the enrolment it was meant to update.
-- Apply refuses to run when the file has **zero valid rows**: a broken export must not wipe the
-  database.
+  (email, course) key. A bad date, role or name in a row must not delete the enrolment that row
+  was meant to update. The limit: if the email or course code itself is garbled (`mailto:` in
+  front, a typo in the address), the row names a different enrolment and cannot protect the
+  stored one. Guessing which stored record a garbled key "meant" would be worse, so such removals
+  are simply listed in the preview for a human to see.
+- Apply refuses to run when **no row can be applied**: invalid rows and rows in a role conflict
+  do not count. A broken export, or one where every row conflicts, must not wipe the database.
 - Removals are listed in the text report, the API preview and the UI before anything is written.
   They are intentionally **not** in the CLI JSON, whose shape is fixed by the brief.
 *Inconsistency noted:* "files come from several exporting systems" suggests files might be
@@ -46,7 +50,9 @@ the source of truth. Importing the same file twice still changes nothing.
 
 ### 1.5 Older timestamp but identical data
 Classified as `unchanged`, not `stale_source`. Nothing would be written either way, and
-"unchanged" is the less alarming, more accurate description.
+"unchanged" is the less alarming, more accurate description. `stale_source` is kept for rows
+whose data differs from what is stored and loses to it, because those are the rows a human
+should look at.
 
 ### 1.6 Same data, newer timestamp
 Classified as **`update`** (its only change is `source_updated_at`). The stored watermark must
@@ -75,10 +81,16 @@ roles per course; this tool's rules do not, so I followed the rules.)
 ### 2.2 One person, different names in different rows
 The sample has this case: `user15@example.com` is "John Doe" and `USER15@EXAMPLE.COM` is
 "Wiremu Garcia". Names belong to the person, not to the enrolment. The name is taken from the
-person's row with the **greatest `source_updated_at`** (ties: earliest line) among rows that are
-actually applied. It is written only if that row is not older than the stored name (same
-staleness rule). Skipped and conflicting rows never set a name. In the sample both user15 rows
-are conflicts, so neither name is stored.
+person's row with the **greatest `source_updated_at`** (ties: earliest line) among the rows that
+reach the database comparison: valid, not in a role conflict, and first of their course. Skipped
+and conflicting rows never set a name. In the sample both user15 rows are conflicts, so neither
+name is stored.
+
+The person has **its own watermark** (`people.source_updated_at`), separate from each
+enrolment's, so newer names are never overwritten by an older row. When a row's enrolment data
+is newer but the stored names are newer still, the enrolment is updated and the names are kept;
+the row's message says so. When only the names would go back in time, the row is
+`skip` / `stale_source`, because nothing of it is applied.
 
 ### 2.3 Email normalisation
 "Store them normalised" covers the representation, not a guess at the content:
@@ -192,7 +204,9 @@ classification describes each row's relation to the data that will actually be k
 Validation runs first. Then role conflict, on (email, course). Duplicate and stale checks run only
 inside groups without a conflict. "Every such row is a conflict" is explicit, so in `student`,
 `student`, `teacher` all three rows are conflicts. That includes the second `student`, which would
-otherwise be a duplicate.
+otherwise be a duplicate. Every row of the group gets the same message, naming each role and the
+line where it first appears, so the person fixing the export sees the whole conflict from any
+one of its rows.
 
 ### 4.4 Normalise before comparing
 Duplicate and conflict detection use normalised keys, so `USER15@EXAMPLE.COM` and
@@ -245,15 +259,21 @@ The apply itself is **one transaction**: it either completes entirely or changes
 - The second run classifies every row `unchanged` (or the same skip or conflict).
 - Updates are guarded with `IS DISTINCT FROM`, so no row is rewritten, `updated_at` doesn't move,
   and the data revision doesn't bump.
-- The one thing written is an append-only `import_runs` audit record of the attempt. I consider an
-  audit trail part of operating the tool, not part of the synchronised data.
+- The one thing written is an append-only `import_runs` audit record of the apply. I consider an
+  audit trail part of operating the tool, not part of the synchronised data. Only successful
+  applies are recorded: a failed apply rolls back as a whole, audit row included, and its error
+  goes to the caller and the log instead.
 
 ### 6.4 "Two imports at the same time must not corrupt data"
 I read "not corrupt" as: no constraint violations, no lost updates, and a final state equal to
 some serial order of the imports.
 - Applies are serialised with a PostgreSQL transaction-scoped advisory lock. The second import
-  waits up to `IMPORT_LOCK_TIMEOUT` seconds, then fails cleanly ("another import is running",
-  CLI exit 5, HTTP 409).
+  waits up to `IMPORT_LOCK_TIMEOUT` seconds, in arrival order, then fails cleanly ("another
+  import is running", CLI exit 5, HTTP 409). Failing is better than queueing indefinitely: the
+  person who started it learns at once, and the import is safe to retry.
+- The test for this runs two **different**, overlapping files at the same time, each removing
+  the other's extra enrolments, and checks that the result equals one of the two serial orders.
+  It fails when the lock is removed.
 - An apply recomputes its plan **inside** the lock, so it works from committed state, not from
   the state it saw when previewing.
 - As defence in depth, the upserts are guarded by timestamp in SQL, so even without the lock an

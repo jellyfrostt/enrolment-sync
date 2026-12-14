@@ -15,7 +15,7 @@ ambiguous rule was resolved the way it was; this file says *what* the system doe
                                     EnrolmentSync\Import\ImportService
                          (preview / apply; the only entry point the adapters use)
                                                     |
-          Csv (read, decode) -> Validation (normalise, validate) -> Planner (in-file rules + DB diff) -> Applier
+          Csv (read, decode) -> Validation (normalise, validate) -> Planner (in-file rules + DB diff) -> ChangeWriter
                                                     |
                                             PostgreSQL 16
 ```
@@ -142,39 +142,60 @@ Order of rules; the first that applies decides:
 1. **Validation** fails -> `skip` + validation reason. Such a row takes no part in later rules.
 2. **Role conflict**: among valid rows, if an (email, course_code) group contains more than one
    distinct role, **every** valid row of that group -> `conflict` / `role_conflict_in_file`
-   (including rows that are also duplicates).
+   (including rows that are also duplicates). The message names every role with the line where
+   it first appears, for example `same email and course appear with different roles in this file:
+   student (line 1), teacher (line 4)`.
 3. **In-file duplicates**: group valid rows by (email, course_code, role). The first row in file
    order is the winner. Each later row -> `skip` with
    `stale_source` if its `source_updated_at` < the **winner's**, else `duplicate_in_file`.
-4. **Against the database** (winners only), using the stored enrolment for (email, course_code):
-   * none stored -> `create` / `ok`
-   * all compared values equal -> `unchanged` / `ok`
-   * stored `source_updated_at` > row's -> `skip` / `stale_source` (stored data kept)
-   * otherwise -> `update` / `ok`, with `changes`.
+4. **Against the database** (winners only). Two stored records are compared with the row, each
+   with its own `source_updated_at` watermark: the enrolment for (email, course_code) (role,
+   starts_at, ends_at, status), and, for the person's **name-source row** only (4.1), the
+   person's first_name and last_name. Each comparison follows one rule:
 
-   Compared values: role, starts_at, ends_at, status, source_updated_at (UTC, microseconds), and
-   for the **name-source row** of a person (see 4.1) first_name and last_name.
-   An update whose only change is a newer `source_updated_at` is still an `update`
-   (the stored watermark must advance, or an older file could later overwrite newer data).
+   | stored record | row's data | row's `source_updated_at` | result |
+   |---|---|---|---|
+   | none | | | write every field |
+   | exists | different | >= stored | write the changed fields and the watermark |
+   | exists | same | > stored | write the watermark only (it must advance, or an older file could later overwrite newer data) |
+   | exists | same | <= stored | nothing to write |
+   | exists | different | < stored | **stale**: the stored data is kept |
+
+   The row's action follows from the two comparisons, first match wins:
+   * enrolment stale -> `skip` / `stale_source` (its names are not written either);
+   * no enrolment stored -> `create` / `ok`;
+   * anything to write -> `update` / `ok`; if the names were stale they are kept, and the
+     row's message says so;
+   * names stale, nothing else to write -> `skip` / `stale_source`;
+   * otherwise -> `unchanged` / `ok`.
+
+   `changes` lists every value that would be written, `{field, from, to}` with UTC ISO-8601
+   timestamps. The watermarks appear as `source_updated_at` (enrolment) and
+   `person_source_updated_at` (person). For a create, `from` is null.
 
 ### 4.1 People and names
 
 `people` is keyed by normalised email. One file can carry different names for one email. The
-**name-source row** for an email is, among that email's rows that reached rule 4 (valid,
-not conflict, not in-file duplicate/stale), the one with the greatest `source_updated_at`;
-ties go to the earliest line. Names are written only from that row, and only if its
-`source_updated_at` >= `people.source_updated_at` (same staleness rule as enrolments).
-Rows that are skipped or in conflict never set names.
+**name-source row** for an email is, among that email's rows that reach rule 4 (valid, not in
+a role conflict, first of their (email, course)), the one with the greatest `source_updated_at`;
+ties go to the earliest line. Names are compared and written only from that row, under the same
+watermark rule as enrolments, using `people.source_updated_at`. If the name-source row is itself
+skipped as stale against the stored enrolment, the person's names are not written by any row of
+this file. Rows skipped by rules 1-3, or in conflict, never set names.
 
 ### 4.2 Removals ("the file is the source of truth")
 
 On apply, stored enrolments whose (email, course_code) does **not** appear in the file are
-deleted. An enrolment counts as appearing if **any** row in the file (valid or not) normalises
-to its key (email lowercased/trimmed, course code normalised), so a typo in one column of a row
-never deletes that enrolment. People rows are never deleted.
+deleted. An enrolment counts as appearing if **any** row in the file, valid or not, normalises
+to its key: the email trimmed, NFC-normalised and lowercased, and the course code normalised as
+in section 3. So a row rejected for a bad date, role or name never causes the deletion of the
+enrolment it was meant to update. A row whose email or course code is itself garbled (for
+example `mailto:` in front of the address) names a different key and does not protect it; such
+removals are listed in the preview. People rows are never deleted.
 
-Safety rule: if a file has zero valid rows, apply refuses to run (exit code 3 / HTTP 422),
-because deleting everything because of a broken export is never what anyone wants.
+Safety rule: if no row of the file reaches rule 4 (create, update, unchanged, or stale against the
+database), apply refuses to run (exit code 3 / HTTP 422 `no_valid_rows`). Invalid rows and rows
+in a role conflict do not count, because a broken export must not delete every stored enrolment.
 
 Removals are not data rows, so they are not part of `{"rows":[...]}`. They are reported in the
 text format, the API preview (`removals` list + count) and the UI.
@@ -184,14 +205,19 @@ text format, the API preview (`removals` list + count) and the UI.
 The planner makes **two streaming passes** over the file. Nothing proportional to the file is
 kept except a compact in-file index of scalar values (no per-row arrays or objects):
 
-* Pass 1 (index): for each valid row record, keyed by the binary string `email\0course`:
-  first role seen and a role-conflict flag; keyed by `email\0course\0role`: winner line and
-  winner `source_updated_at` (int microseconds); keyed by email: name-source line and ts.
-  Rows' keys of *any* parseable row (also invalid ones) are recorded for removal protection.
+* Pass 1 (index): every key is a fixed-size binary hash, so long emails or course codes cost
+  no extra memory: a person key is the 16-byte xxh128 of the normalised email, and an enrolment
+  key is the person key followed by the 8-byte xxh64 of the course code. The collision
+  probability for 200k keys is about 10^-29. For each valid row, keyed by enrolment: the first
+  line and its role (one packed int); for keys with a role conflict only, each role's first
+  line; per row: `source_updated_at` (int microseconds); per person: the name-source line.
+  Keys of rejected rows whose email and course code are present are kept for removal protection.
 * Pass 2 (classify): re-read the file, re-validate each row, apply rules 1-3 from the index,
   buffer winners in chunks of 500, look stored state up per chunk with one query, apply
-  rule 4, and emit rows **in file order** to a sink (callback / generator). Output writers
-  (JSON, text, NDJSON, rejects CSV) stream; nothing builds a 200k-element array.
+  rule 4, and emit rows **in file order** to a sink. Output writers (JSON, text, NDJSON,
+  rejects CSV) stream; nothing builds a 200k-element array.
+* Both passes read a private copy of the upload, taken while hashing it, so a file that changes
+  during an import cannot make the passes disagree with each other or with the hash.
 * Removals are found by streaming stored enrolment keys through a server-side cursor
   (`DECLARE ... CURSOR`, `FETCH 1000`) and checking them against the index.
 
@@ -200,23 +226,35 @@ or a bounded `IN (...)`/`VALUES` batch.
 
 ## 6. Dry run, apply, concurrency, idempotency
 
-* **Preview / dry run** runs inside `BEGIN TRANSACTION READ ONLY`. It never creates tables,
+* **Preview / dry run** runs inside `START TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`,
+  so every lookup sees one snapshot even while an apply commits. It never creates tables,
   temp tables or log rows. If the schema does not exist, the stored state is treated as empty.
   An unreachable database is an error (exit 4).
-* **Apply** runs in **one transaction**:
-  1. `pg_try_advisory_xact_lock(<constant>)` (retry for up to `IMPORT_LOCK_TIMEOUT` seconds,
-     default 10); on failure: "another import is running" (CLI exit 5, HTTP 409). Previews take
+* **Apply** first builds the in-file index and refuses a file with no applicable row (4.2).
+  Then it runs in **one transaction**:
+  1. Take the transaction-scoped advisory lock `pg_advisory_xact_lock(<constant>)` with
+     `SET LOCAL lock_timeout = IMPORT_LOCK_TIMEOUT` (default 10 s). Waiters queue in PostgreSQL,
+     so they get the lock in arrival order. A timeout of `0` tries once
+     (`pg_try_advisory_xact_lock`), because `lock_timeout = 0` would mean "wait forever". On
+     timeout: "Another import is running" (CLI exit 5, HTTP 409 `import_locked`). Previews take
      no lock.
-  2. Recompute the plan (same planner) inside the lock, so the decision is based on committed
-     state, not on a possibly outdated preview.
+  2. Create the schema if it does not exist.
   3. If a preview token was supplied, check it (6.1). Mismatch -> refuse (CLI exit 5, HTTP 409).
-  4. Write changes in batches: upsert people, upsert enrolments, delete removals. Upserts are
-     additionally guarded in SQL (`ON CONFLICT ... DO UPDATE ... WHERE stored.source_updated_at
-     <= excluded.source_updated_at AND (...) IS DISTINCT FROM (...)`), so even without the lock a
-     stale or identical row could not overwrite anything.
-  5. Insert one `import_runs` audit row (counts per action/reason, file sha256, duration,
-     origin cli/api/mcp) and, if any domain row changed, bump `sync_state.revision`.
-  6. Commit. Any exception rolls back the whole import.
+  4. **Plan everything first**: recompute the plan with the same planner, inside the lock, from
+     committed data only. Rows go to the sink as they are classified, and every write decision
+     is spooled to a private temporary file. Nothing is written while planning, because
+     PostgreSQL's statistics cannot see uncommitted rows: planning against half-written tables
+     produced sequential scans and a 30-minute apply for 200k rows.
+  5. **Write** in batches of 500: people, then deletions, then enrolments (each enrolment looks its
+     person up by email, so a missing person fails on `NOT NULL` rather than dropping the row).
+     Upserts are additionally guarded in SQL (`ON CONFLICT ... DO UPDATE ... WHERE
+     stored.source_updated_at <= excluded.source_updated_at AND (...) IS DISTINCT FROM (...)`), so
+     even without the lock a stale or identical row could not overwrite anything. If any row
+     changed, run `ANALYZE people, enrolments` once and bump `sync_state.revision`.
+  6. Insert one `import_runs` audit row (origin cli/api/mcp, file name and sha256, start and finish
+     time, counts per action and reason, number removed).
+  7. Commit. Any exception rolls back the whole import. The CLI prints its report only after the
+     commit, so a failed apply never leaves half a report on stdout.
 * **Idempotency**: re-applying the same file classifies every row `unchanged` (or the same
   skip/conflict as before), issues no UPDATE that changes a row, bumps nothing, and leaves
   `updated_at` untouched. The only write is the append-only `import_runs` audit record.
@@ -246,8 +284,8 @@ enrolments(id bigserial pk, person_id bigint not null references people(id),
        source_updated_at timestamptz not null,
        created_at ..., updated_at ...,
        unique (person_id, course_code), check (ends_at >= starts_at))
-import_runs(id bigserial pk, started_at, finished_at, origin text, file_name text, file_sha256 text,
-       dry_run bool, status text, counts jsonb, removed int, error text)
+import_runs(id bigserial pk, started_at timestamptz, finished_at timestamptz, origin text,
+       file_name text, file_sha256 text, counts jsonb, removed int)   -- one row per successful apply
 sync_state(id int pk check (id = 1), revision bigint not null)
 ```
 
