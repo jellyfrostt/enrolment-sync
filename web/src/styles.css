@@ -1,4 +1,354 @@
+/* One calm stylesheet. Colour supports meaning but every badge and chip also has text. */
+:root {
+  --text: #1f2933;
+  --muted: #5f6b7a;
+  --border: #d5dbe3;
+  --surface: #f6f8fa;
+  --accent: #1d4ed8;
+  --focus: #f59e0b;
+  --create: #166534;
+  --create-bg: #dcfce7;
+  --update: #1e40af;
+  --update-bg: #dbeafe;
+  --unchanged: #374151;
+  --unchanged-bg: #e5e7eb;
+  --skip: #92400e;
+  --skip-bg: #fef3c7;
+  --conflict: #991b1b;
+  --conflict-bg: #fee2e2;
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+}
+
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
+  background: #fff;
+}
+
+.app {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 4rem;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0.5rem 0;
+}
+
+h3 {
+  margin-top: 0;
+}
+
+/* Visible focus for every interactive element. */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.step-heading:focus {
+  outline: none;
+}
+
+.steps {
+  display: flex;
+  gap: 1.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  color: var(--muted);
+}
+
+.steps li[aria-current='step'] {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+button,
+.button {
+  font: inherit;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+
+button:hover:not(:disabled),
+.button:hover {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.link-button {
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  padding: 0;
+}
+
+.actions,
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+  margin: 1.25rem 0;
+}
+
+.meta,
+.hint {
+  color: var(--muted);
+}
+
+.plan-summary {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.busy {
+  color: var(--muted);
+  min-height: 1.5em;
+}
+
+.stale {
+  opacity: 0.6;
+}
+
+.error {
+  color: var(--conflict);
+  background: var(--conflict-bg);
+  border-left: 4px solid var(--conflict);
+  padding: 0.5rem 0.75rem;
+}
+
+.error-code {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.notice,
+.confirm {
+  background: var(--surface);
+  border-left: 4px solid var(--accent);
+  padding: 0.75rem 1rem;
+}
+
+.warning {
+  color: var(--conflict);
+  font-weight: 600;
+}
+
+/* Upload */
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: 8px;
+  padding: 2rem;
+  text-align: center;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+
+.dropzone-active {
+  border-color: var(--accent);
+  background: var(--update-bg);
+}
+
+.dropzone label {
+  font-weight: 600;
+}
+
+/* Filters */
+.filters {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.chip-group-label {
+  min-width: 4.5rem;
+  color: var(--muted);
+}
+
+.chip {
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+}
+
+.chip-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.search input {
+  font: inherit;
+  padding: 0.3rem 0.5rem;
+  min-width: 18rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+/* Tables */
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 0.25rem 0;
+}
+
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+thead th {
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+.physical-line,
+.reason-text {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.changes-row > td {
+  background: var(--surface);
+}
+
+.changes {
+  width: auto;
+}
+
+.changes .from {
+  color: var(--muted);
+}
+
+.changes .new {
+  font-style: italic;
+}
+
+.empty {
+  color: var(--muted);
+}
+
+.result-counts {
+  width: auto;
+  min-width: 18rem;
+}
+
+/* Action badges */
+.badge {
+  display: inline-block;
+  border-radius: 4px;
+  padding: 0 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.badge-create {
+  color: var(--create);
+  background: var(--create-bg);
+}
+
+.badge-update {
+  color: var(--update);
+  background: var(--update-bg);
+}
+
+.badge-unchanged {
+  color: var(--unchanged);
+  background: var(--unchanged-bg);
+}
+
+.badge-skip {
+  color: var(--skip);
+  background: var(--skip-bg);
+}
+
+.badge-conflict {
+  color: var(--conflict);
+  background: var(--conflict-bg);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
