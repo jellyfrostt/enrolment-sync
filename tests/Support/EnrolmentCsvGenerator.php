@@ -20,6 +20,7 @@ final class EnrolmentCsvGenerator
         'Ngāta', 'van der Berg'];
     private const array COURSES = ['BIO150', 'CS101', 'ENG120', 'HIST310', 'MATH200', 'PHY210', 'CHEM110', 'ART101',
         'LAW330', 'MUS140'];
+    private const string LONG_DOMAIN = 'faculty-of-engineering-and-applied-sciences.example-university.ac.nz';
     private const array ROLES = ['student', 'student', 'student', 'student', 'teacher', 'assistant'];
 
     /**
@@ -51,6 +52,39 @@ final class EnrolmentCsvGenerator
                 $recent[$i % 50] = $row;
             }
             fwrite($out, implode(',', array_map(self::quote(...), $row)) . $eol);
+        }
+    }
+
+    /**
+     * Valid rows only, each person's courses on consecutive lines ("a@x CS1, a@x CS2, a@x CS3,
+     * b@x CS1, ..."). With $longKeys emails and course codes are as long as validation allows
+     * (64-character local part, 100-character course code, every course code different): the
+     * worst case for the in-file index.
+     *
+     * @param resource $out
+     */
+    public function writeGrouped($out, int $rows, int $coursesPerPerson, bool $longKeys): void
+    {
+        fwrite($out, CsvBuilder::HEADER . "\n");
+        for ($i = 0; $i < $rows; $i++) {
+            $person = intdiv($i, $coursesPerPerson);
+            $course = $i % $coursesPerPerson;
+            $day = $i % 28 + 1;
+            fwrite($out, implode(',', [
+                $longKeys
+                    ? sprintf('%s.%08d@%s', str_repeat('a', 55), $person, self::LONG_DOMAIN)
+                    : sprintf('user%d@example.com', $person),
+                self::FIRST_NAMES[$person % count(self::FIRST_NAMES)],
+                'Smith',
+                $longKeys
+                    ? sprintf('%s-%08d', str_repeat('C', 91), $i)
+                    : self::COURSES[$course % 10] . (intdiv($course, 10) ?: ''),
+                'student',
+                sprintf('2026-03-%02dT09:00:00', $day),
+                sprintf('2026-11-%02dT17:00:00', $day),
+                'active',
+                sprintf('2026-02-%02dT08:00:00', $day),
+            ]) . "\n");
         }
     }
 
