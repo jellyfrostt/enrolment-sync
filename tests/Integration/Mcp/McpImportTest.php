@@ -201,6 +201,16 @@ final class McpImportTest extends IntegrationTestCase
         ]));
     }
 
+    public function testFileErrorsNameThePathRelativeToTheRoot(): void
+    {
+        $file = $this->temporaryFile('');
+
+        $response = $this->call(dirname($file), 'preview_import', ['file_path' => basename($file)]);
+
+        self::assertRefused('invalid_file', $response);
+        self::assertSame(sprintf('invalid_file: File "%s" is empty.', basename($file)), self::toolText($response));
+    }
+
     public function testAnUnreachableDatabaseIsAToolErrorAndTheServerCarriesOn(): void
     {
         $config = self::config()->database;

@@ -255,6 +255,16 @@ final class ImportApiTest extends HttpTestCase
         self::assertError(422, 'invalid_file', $this->upload(''));
     }
 
+    public function testFileErrorsNameTheUploadedFileNotTheServerPath(): void
+    {
+        $response = $this->upload('', 'empty.csv');
+
+        self::assertError(422, 'invalid_file', $response);
+        self::assertSame('File "empty.csv" is empty.', self::json($response)['error']['message'] ?? null);
+        self::assertStringNotContainsString($this->storageDir, $response->body());
+        self::assertStringNotContainsString('upload.csv', $response->body());
+    }
+
     public function testMissingUploadFieldIsABadRequest(): void
     {
         self::assertError(400, 'invalid_request', $this->kernel()->handle(

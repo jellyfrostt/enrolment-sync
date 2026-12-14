@@ -37,10 +37,15 @@ final readonly class FileProbe
      * @throws FileException when the file cannot be read or is empty
      * @throws CsvFormatException when a BOM promises an encoding the bytes do not have
      * @throws OutputException when the temporary copy cannot be written
+     *
+     * @param ?string $name what messages call the file (default: its path). The HTTP API and MCP
+     *     server pass the uploaded file's name or the path relative to the root, so a message never
+     *     shows where the server keeps the file.
      */
-    public static function of(string $path): self
+    public static function of(string $path, ?string $name = null): self
     {
-        $handle = self::openForReading($path);
+        $name ??= $path;
+        $handle = self::openForReading($path, $name);
         $copy = tmpfile();
         if ($copy === false) {
             throw new OutputException('Cannot create a temporary copy of the file.');
@@ -53,7 +58,7 @@ final readonly class FileProbe
         $size = 0;
         $utf16 = null;
 
-        while (($chunk = self::read($handle, $path)) !== '') {
+        while (($chunk = self::read($handle, $name)) !== '') {
             hash_update($hash, $chunk);
             if (@fwrite($copy, $chunk) !== strlen($chunk)) {
                 throw new OutputException('Cannot write the temporary copy of the file (is the disk full?).');
@@ -78,7 +83,7 @@ final readonly class FileProbe
         fclose($handle);
 
         if ($size === 0) {
-            throw new FileException(sprintf('File "%s" is empty.', $path));
+            throw new FileException(sprintf('File "%s" is empty.', $name));
         }
         $validUtf8 = $validUtf8 && $carry === '';
         if ($encoding === Encoding::Utf8 && !$validUtf8) {
@@ -115,22 +120,24 @@ final readonly class FileProbe
     }
 
     /**
+     * @param ?string $name what messages call the file (default: its path)
      * @return resource
      */
-    public static function openForReading(string $path)
+    public static function openForReading(string $path, ?string $name = null)
     {
+        $name ??= $path;
         if (is_dir($path)) {
-            throw new FileException(sprintf('"%s" is a directory, not a file.', $path));
+            throw new FileException(sprintf('"%s" is a directory, not a file.', $name));
         }
         if (!file_exists($path)) {
-            throw new FileException(sprintf('File "%s" does not exist.', $path));
+            throw new FileException(sprintf('File "%s" does not exist.', $name));
         }
         if (!is_file($path)) {
-            throw new FileException(sprintf('"%s" is not a regular file.', $path));
+            throw new FileException(sprintf('"%s" is not a regular file.', $name));
         }
         $handle = is_readable($path) ? @fopen($path, 'rb') : false;
         if ($handle === false) {
-            throw new FileException(sprintf('File "%s" is not readable.', $path));
+            throw new FileException(sprintf('File "%s" is not readable.', $name));
         }
 
         return $handle;
@@ -142,12 +149,12 @@ final readonly class FileProbe
      * @param resource $handle
      * @throws FileException
      */
-    private static function read($handle, string $path): string
+    private static function read($handle, string $name): string
     {
         error_clear_last();
         $chunk = @fread($handle, self::CHUNK_BYTES);
         if ($chunk === false || error_get_last() !== null) {
-            throw new FileException(sprintf('File "%s" could not be read to the end.', $path));
+            throw new FileException(sprintf('File "%s" could not be read to the end.', $name));
         }
 
         return $chunk;

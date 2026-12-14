@@ -61,7 +61,7 @@ final class ImportService
     ): PreviewSummary {
         $now = $this->clock->now();
         $validator = new RowValidator($now, $this->maxFutureSkewSeconds);
-        $file = CsvFile::open($path);
+        $file = CsvFile::open($path, $fileName);
         $index = InFileIndex::build($file, $validator);
 
         return $this->database->readOnly(function (PDO $pdo) use (
@@ -108,7 +108,7 @@ final class ImportService
     ): ApplyResult {
         $startedAt = $this->clock->now();
         $validator = new RowValidator($startedAt, $this->maxFutureSkewSeconds);
-        $file = CsvFile::open($path);
+        $file = CsvFile::open($path, $fileName);
         $index = InFileIndex::build($file, $validator);
         // The file is the source of truth for removals, so a file without a single row that can be
         // applied (a broken export) must not be allowed to delete everything else.

@@ -26,12 +26,13 @@ final readonly class CsvFile
     }
 
     /**
+     * @param ?string $name what error messages call the file (default: its path); see FileProbe::of()
      * @throws FileException
      * @throws CsvFormatException
      */
-    public static function open(string $path): self
+    public static function open(string $path, ?string $name = null): self
     {
-        $probe = FileProbe::of($path);
+        $probe = FileProbe::of($path, $name);
         [$delimiter, $hasSepLine] = self::detectDelimiter($probe);
         $reader = self::readerAtHeader($probe, $delimiter, $hasSepLine);
         $header = self::nextNonBlank($reader);
