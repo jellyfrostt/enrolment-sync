@@ -25,6 +25,14 @@ export function PreviewStep({ file, preview, onApplied, onPreviewed, onStartOver
         nothing has been written yet
       </p>
       <p className="plan-summary">{describePlan(preview.counts.actions, preview.removals)}</p>
+      {preview.windows1252_rows > 0 && (
+        <p className="notice" role="status">
+          {preview.windows1252_rows === 1
+            ? '1 row was not valid UTF-8 and was read as Windows-1252.'
+            : `${formatCount(preview.windows1252_rows)} rows were not valid UTF-8 and were read as Windows-1252.`}{' '}
+          Check that accented names look right before applying.
+        </p>
+      )}
       <div className="actions">
         <RejectsLink importId={preview.id} count={rejectedCount(preview.counts.actions)} />
         <button type="button" onClick={onStartOver}>

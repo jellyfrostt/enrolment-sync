@@ -35,6 +35,20 @@ test('loads the first page and shows "Rows 1–50 of N"', async () => {
   expect(within(rowsTable()).getAllByRole('row')).toHaveLength(51); // header + 50
 });
 
+test('warns when rows were read as Windows-1252, and only then', async () => {
+  fakeApi();
+  renderPreview(makePreview(sampleRows(), { windows1252_rows: 3 }));
+  expect(
+    await screen.findByText(/3 rows were not valid UTF-8 and were read as Windows-1252/),
+  ).toBeInTheDocument();
+});
+
+test('shows no encoding warning for a clean UTF-8 file', async () => {
+  setup();
+  await screen.findByText('Rows 1–50 of 57');
+  expect(screen.queryByText(/Windows-1252/)).not.toBeInTheDocument();
+});
+
 test('Next and Previous request other pages', async () => {
   const { api, user } = setup();
   await screen.findByText('Rows 1–50 of 57');

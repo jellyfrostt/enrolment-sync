@@ -37,6 +37,8 @@ export interface ImportPreview {
   total_rows: number;
   counts: Counts;
   removals: number;
+  /** Rows that were not valid UTF-8 and were read as Windows-1252. */
+  windows1252_rows: number;
   token: string;
   token_expires_at: string;
   status: 'previewed' | 'applied';
