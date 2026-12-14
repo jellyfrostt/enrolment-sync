@@ -124,7 +124,7 @@ final class ReportWritersTest extends TestCase
             . "Actions: create 1, update 1, unchanged 1, skip 1\n"
             . "Reasons: ok 3, bad_date 1\n"
             . "Removals: 1\n"
-            . "\nRows to review (update, skip, conflict):\n"
+            . "\nRows to review (update, skip, conflict, or with a warning):\n"
             . "  line 2 (file line 3): update ok: status: active -> suspended\n"
             . "  line 3 (file line 4): skip bad_date: starts_at \"x\" is not an ISO-8601 date-time\n"
             . "\nRemovals (stored enrolments not in the file):\n"
@@ -138,7 +138,8 @@ final class ReportWritersTest extends TestCase
         $stream = self::stream();
         $writer = new TextReportWriter($stream);
         $writer->accept(new Removal('old@example.com', 'BIO150', 'teacher'));
-        $writer->finish('Dry run of x.csv', new Counts(), 1, new NoValidRowsException('Cannot apply "x.csv": no rows.'));
+        $refusal = new NoValidRowsException('Cannot apply "x.csv": no rows.');
+        $writer->finish('Dry run of x.csv', new Counts(), 1, $refusal);
 
         self::assertSame(
             "Dry run of x.csv\n"
@@ -149,6 +150,46 @@ final class ReportWritersTest extends TestCase
             . "Removals: 1 (none would happen, because apply would be refused)\n"
             . "\nStored enrolments not in the file (not removed, because apply would be refused):\n"
             . "  old@example.com  BIO150  (teacher)\n",
+            self::contents($stream),
+        );
+    }
+
+    public function testTextReportListsRowsWithAFutureSourceUpdatedAtAndWarnsInTheSummary(): void
+    {
+        $counts = new Counts();
+        $stream = self::stream();
+        $writer = new TextReportWriter($stream);
+        $warning = 'source_updated_at "2027-03-01T08:00:00" is more than 24 hours in the future';
+        foreach (
+            [
+                self::row(1, Action::Create, Reason::Ok),
+                self::row(2, Action::Create, Reason::Ok, $warning, future: true),
+                self::row(3, Action::Unchanged, Reason::Ok, $warning, future: true),
+                self::row(4, Action::Update, Reason::Ok, $warning, [
+                    new Change('status', 'active', 'suspended'),
+                ], future: true),
+            ] as $row
+        ) {
+            $counts->add($row->action, $row->reason);
+            if ($row->futureSourceUpdatedAt) {
+                $counts->addFutureTimestampRow();
+            }
+            $writer->accept($row);
+        }
+        $writer->finish('Dry run of x.csv', $counts, 0);
+
+        self::assertSame(
+            "Dry run of x.csv\n"
+            . "Rows: 4\n"
+            . "Actions: create 2, update 1, unchanged 1\n"
+            . "Reasons: ok 4\n"
+            . "Removals: 0\n"
+            . "Warning: 3 rows have a source_updated_at further in the future than MAX_FUTURE_SKEW and were"
+            . " classified as usual: lines 2, 3, 4\n"
+            . "\nRows to review (update, skip, conflict, or with a warning):\n"
+            . "  line 2 (file line 3): create ok: $warning\n"
+            . "  line 3 (file line 4): unchanged ok: $warning\n"
+            . "  line 4 (file line 5): update ok: $warning; status: active -> suspended\n",
             self::contents($stream),
         );
     }
@@ -229,6 +270,7 @@ final class ReportWritersTest extends TestCase
         array $changes = [],
         array $values = ['a@example.com', 'Ana', ''],
         bool $windows1252 = false,
+        bool $future = false,
     ): PlannedRow {
         return new PlannedRow(
             $line,
@@ -243,6 +285,7 @@ final class ReportWritersTest extends TestCase
             self::HEADER,
             $values,
             $windows1252,
+            $future,
         );
     }
 
