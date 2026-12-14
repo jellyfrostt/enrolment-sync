@@ -45,7 +45,12 @@ services:
       test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8080/api/health') === false ? 1 : 0);"]
       interval: 5s
       retries: 30
-      start_period: 60s
+      # The first start runs `composer install` into the bind-mounted vendor/: about 4.5 minutes on
+      # Docker Desktop for Windows, nearly all of it writing files through the bind mount. Failed
+      # checks during start_period do not count and the first passing check marks the api healthy
+      # at once, so a long period costs fast hosts nothing; a failed install still exits the
+      # container, which stops `up` straight away.
+      start_period: 15m
 
   web:
     image: node:22
