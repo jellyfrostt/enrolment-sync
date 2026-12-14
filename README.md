@@ -66,7 +66,7 @@ and the enrolments that applying would remove. Reports go to stdout; errors and 
 | 2 | invalid arguments or configuration |
 | 3 | file problem: missing, unreadable, empty, malformed CSV, missing column, or nothing that can be applied |
 | 4 | database error |
-| 5 | another import is running, or (API/MCP) the preview is outdated |
+| 5 | another import is running |
 | 1 | unexpected error |
 
 ## HTTP API
