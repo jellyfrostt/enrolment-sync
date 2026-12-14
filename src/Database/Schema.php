@@ -47,11 +47,8 @@ final class Schema
             origin text NOT NULL,
             file_name text NOT NULL,
             file_sha256 text NOT NULL,
-            dry_run boolean NOT NULL,
-            status text NOT NULL,
             counts jsonb NOT NULL,
-            removed integer NOT NULL,
-            error text
+            removed integer NOT NULL
         )
         SQL,
         <<<'SQL'

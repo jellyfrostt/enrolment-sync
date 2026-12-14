@@ -205,8 +205,8 @@ final class ImportService
     ): int {
         $statement = $pdo->prepare(<<<'SQL'
             INSERT INTO import_runs
-                (started_at, finished_at, origin, file_name, file_sha256, dry_run, status, counts, removed)
-            VALUES (?, ?, ?, ?, ?, false, 'applied', ?::jsonb, ?)
+                (started_at, finished_at, origin, file_name, file_sha256, counts, removed)
+            VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
             RETURNING id
             SQL);
         $statement->execute([

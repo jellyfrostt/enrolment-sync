@@ -58,14 +58,12 @@ final class DryRunAndIdempotencyTest extends IntegrationTestCase
         self::assertSame(0, self::runCli(['import', '--file', self::SAMPLE])->exitCode);
 
         $run = $this->rows(
-            'SELECT origin, file_name, file_sha256, dry_run, status, counts, removed FROM import_runs',
+            'SELECT origin, file_name, file_sha256, counts, removed FROM import_runs',
         )[0];
 
         self::assertSame('cli', $run['origin']);
         self::assertSame(self::SAMPLE, $run['file_name']);
         self::assertSame(hash_file('sha256', self::SAMPLE), $run['file_sha256']);
-        self::assertFalse($run['dry_run']);
-        self::assertSame('applied', $run['status']);
         self::assertSame(0, $run['removed']);
         self::assertIsString($run['counts']);
         $counts = json_decode($run['counts'], true);
@@ -75,5 +73,13 @@ final class DryRunAndIdempotencyTest extends IntegrationTestCase
             $counts['actions'],
         );
         self::assertSame(1, $this->intScalar('SELECT revision FROM sync_state'));
+        self::assertSame(
+            ['id', 'started_at', 'finished_at', 'origin', 'file_name', 'file_sha256', 'counts', 'removed'],
+            array_column($this->rows(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'import_runs'"
+                . ' ORDER BY ordinal_position',
+            ), 'column_name'),
+            'only columns that are written',
+        );
     }
 }
