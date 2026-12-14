@@ -79,16 +79,16 @@ final class RowValidator
         };
 
         $problem(Reason::MissingField, $email === null ? 'email is empty' : null);
-        $problem(Reason::InvalidEmail, $email === null ? null : Email::problem($email));
+        $problem(Reason::InvalidEmail, $email === null ? null : Email::problem($email, $value('email')));
 
         $firstName = PersonName::normalise($value('first_name'));
         $lastName = PersonName::normalise($value('last_name'));
-        $problem(Reason::MissingField, PersonName::problem('first_name', $firstName));
-        $problem(Reason::MissingField, PersonName::problem('last_name', $lastName));
+        $problem(Reason::MissingField, PersonName::problem('first_name', $firstName, $value('first_name')));
+        $problem(Reason::MissingField, PersonName::problem('last_name', $lastName, $value('last_name')));
         $problem(Reason::MissingField, CourseCode::problem($courseCode));
-        $problem(Reason::MissingField, self::choiceProblem('role', $role, self::ROLES));
+        $problem(Reason::MissingField, self::choiceProblem('role', $value('role'), self::ROLES));
         $status = mb_strtolower(Text::trim($value('status')));
-        $problem(Reason::MissingField, self::choiceProblem('status', $status, self::STATUSES));
+        $problem(Reason::MissingField, self::choiceProblem('status', $value('status'), self::STATUSES));
 
         $times = [];
         foreach (['starts_at', 'ends_at', 'source_updated_at'] as $column) {
@@ -141,14 +141,19 @@ final class RowValidator
     }
 
     /**
+     * Role and status are matched trimmed and case-insensitively; the message shows the value as written.
+     *
      * @param list<string> $allowed
      */
-    private static function choiceProblem(string $column, string $value, array $allowed): ?string
+    private static function choiceProblem(string $column, string $raw, array $allowed): ?string
     {
+        $trimmed = Text::trim($raw);
+        $value = mb_strtolower($trimmed);
+
         return match (true) {
             $value === '' => $column . ' is empty',
             in_array($value, $allowed, true) => null,
-            default => sprintf('unknown %s %s (expected %s)', $column, Text::quote($value), implode(', ', $allowed)),
+            default => sprintf('unknown %s %s (expected %s)', $column, Text::quote($trimmed), implode(', ', $allowed)),
         };
     }
 }

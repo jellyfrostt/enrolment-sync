@@ -35,16 +35,17 @@ final class PersonName
     }
 
     /**
-     * Why a normalised name is unusable, or null. $field is used in the message.
+     * Why a normalised name is unusable, or null. The message names $field and quotes the
+     * value as written (trimmed), not the normalised form.
      */
-    public static function problem(string $field, string $name): ?string
+    public static function problem(string $field, string $name, string $asWritten): ?string
     {
         return match (true) {
             $name === '' => sprintf('%s is empty', $field),
             preg_match('/[\p{L}\p{N}]/u', $name) !== 1
-                => sprintf('%s %s has no letters or digits', $field, Text::quote($name)),
+                => sprintf('%s %s has no letters or digits', $field, Text::quote(Text::trim($asWritten))),
             in_array(mb_strtolower($name), self::PLACEHOLDERS, true)
-                => sprintf('%s %s is a placeholder, not a name', $field, Text::quote($name)),
+                => sprintf('%s %s is a placeholder, not a name', $field, Text::quote(Text::trim($asWritten))),
             mb_strlen($name) > self::MAX_LENGTH => sprintf('%s is longer than %d characters', $field, self::MAX_LENGTH),
             default => null,
         };

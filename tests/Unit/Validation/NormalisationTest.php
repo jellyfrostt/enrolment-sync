@@ -53,7 +53,7 @@ final class NormalisationTest extends TestCase
     public function testEmailNormalisation(string $raw, string $expected): void
     {
         self::assertSame($expected, Email::normalise($raw));
-        self::assertNull(Email::problem($expected));
+        self::assertNull(Email::problem($expected, $raw));
     }
 
     /**
@@ -79,7 +79,7 @@ final class NormalisationTest extends TestCase
     #[DataProvider('invalidEmails')]
     public function testInvalidEmails(string $raw, string $expectedFragment): void
     {
-        $problem = Email::problem(Email::normalise($raw));
+        $problem = Email::problem(Email::normalise($raw), $raw);
 
         self::assertNotNull($problem);
         self::assertStringContainsString($expectedFragment, $problem);
@@ -115,7 +115,7 @@ final class NormalisationTest extends TestCase
         $name = PersonName::normalise($raw);
 
         self::assertSame($expected, $name);
-        self::assertNull(PersonName::problem('first_name', $name));
+        self::assertNull(PersonName::problem('first_name', $name, $raw));
     }
 
     /**
@@ -136,7 +136,7 @@ final class NormalisationTest extends TestCase
     #[DataProvider('badNames')]
     public function testBadNames(string $raw, string $expectedFragment): void
     {
-        $problem = PersonName::problem('first_name', PersonName::normalise($raw));
+        $problem = PersonName::problem('first_name', PersonName::normalise($raw), $raw);
 
         self::assertNotNull($problem);
         self::assertStringContainsString($expectedFragment, $problem);
@@ -144,7 +144,9 @@ final class NormalisationTest extends TestCase
 
     public function testNameOfExactlyMaxLengthIsAccepted(): void
     {
-        self::assertNull(PersonName::problem('last_name', PersonName::normalise(str_repeat('é', 100))));
+        $name = str_repeat('é', 100);
+
+        self::assertNull(PersonName::problem('last_name', PersonName::normalise($name), $name));
     }
 
     /**

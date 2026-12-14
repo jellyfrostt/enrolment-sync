@@ -26,9 +26,10 @@ final class Email
     }
 
     /**
-     * Why a normalised, non-empty address is invalid, or null when it is valid.
+     * Why a normalised, non-empty address is invalid, or null when it is valid. The message
+     * quotes the address as written (trimmed), not the normalised form.
      */
-    public static function problem(string $email): ?string
+    public static function problem(string $email, string $asWritten): ?string
     {
         $why = match (true) {
             preg_match('/[\s\p{Z}]/u', $email) === 1, Text::hasControlCharacters($email)
@@ -42,7 +43,7 @@ final class Email
             default => null,
         };
 
-        return $why === null ? null : sprintf('email %s %s', Text::quote($email), $why);
+        return $why === null ? null : sprintf('email %s %s', Text::quote(Text::trim($asWritten)), $why);
     }
 
     /** filter_var only understands punycode domains, so validate the ASCII form. */

@@ -165,7 +165,7 @@ final class RowValidatorTest extends TestCase
         yield 'status' => [['status' => "act\u{0085}ive"], 'unknown status "act\\u0085ive"'];
         yield 'email' => [['email' => "a\x1B@example.com"], 'email "a\\u001B@example.com"'];
         yield 'date' => [['starts_at' => "2026-03-01\x00"], 'starts_at "2026-03-01\\u0000"'];
-        yield 'name' => [['first_name' => "\x00-\x00"], 'first_name "-" has no letters'];
+        yield 'name' => [['first_name' => "\x00-\x00"], 'first_name "\\u0000-\\u0000" has no letters'];
     }
 
     /**
@@ -179,6 +179,29 @@ final class RowValidatorTest extends TestCase
         self::assertInstanceOf(Rejection::class, $rejection);
         self::assertStringContainsString($message, $rejection->message());
         self::assertDoesNotMatchRegularExpression('/[\x00-\x1F\x7F]|\xC2[\x80-\x9F]/', $rejection->message());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function valuesAsWritten(): iterable
+    {
+        yield 'placeholder name' => [['first_name' => ' N/A '], 'first_name "N/A" is a placeholder'];
+        yield 'email' => [['email' => 'Ann <U@Example.com>'], 'email "Ann <U@Example.com>" contains'];
+        yield 'role' => [['role' => ' Tutor '], 'unknown role "Tutor"'];
+        yield 'status' => [['status' => 'DELETED'], 'unknown status "DELETED"'];
+    }
+
+    /**
+     * @param array<string, string> $overrides
+     */
+    #[DataProvider('valuesAsWritten')]
+    public function testMessagesQuoteTheValueAsWrittenNotTheNormalisedOne(array $overrides, string $message): void
+    {
+        $rejection = $this->validate($overrides + self::GOOD);
+
+        self::assertInstanceOf(Rejection::class, $rejection);
+        self::assertStringContainsString($message, $rejection->message());
     }
 
     public function testFutureStartAndEndAreFine(): void
