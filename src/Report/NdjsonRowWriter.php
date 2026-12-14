@@ -24,7 +24,7 @@ final class NdjsonRowWriter implements RowSink, RemovalSink
 
     public function accept(PlannedRow|Removal $item): void
     {
-        fwrite($this->stream, json_encode(
+        Output::write($this->stream, json_encode(
             $item->toArray(),
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
         ) . "\n");

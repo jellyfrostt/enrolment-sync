@@ -70,7 +70,7 @@ final class RejectsCsvWriter implements RowSink
      */
     private function writeHeader(array $header): void
     {
-        fwrite($this->stream, "\xEF\xBB\xBF");
+        Output::write($this->stream, "\xEF\xBB\xBF");
         $this->writeRecord([...$header, ...self::EXTRA_COLUMNS]);
         $this->headerWritten = true;
     }
@@ -80,7 +80,7 @@ final class RejectsCsvWriter implements RowSink
      */
     private function writeRecord(array $cells): void
     {
-        fwrite($this->stream, implode(',', array_map(self::cell(...), $cells)) . "\r\n");
+        Output::write($this->stream, implode(',', array_map(self::cell(...), $cells)) . "\r\n");
     }
 
     private static function cell(string $value): string

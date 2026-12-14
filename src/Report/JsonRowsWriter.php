@@ -27,7 +27,7 @@ final class JsonRowsWriter implements RowSink
 
     public function accept(PlannedRow $row): void
     {
-        fwrite($this->stream, ($this->started ? ',' : '{"rows":[') . json_encode([
+        Output::write($this->stream, ($this->started ? ',' : '{"rows":[') . json_encode([
             'line' => $row->line,
             'action' => $row->action->value,
             'reason' => $row->reason->value,
@@ -37,6 +37,6 @@ final class JsonRowsWriter implements RowSink
 
     public function finish(): void
     {
-        fwrite($this->stream, ($this->started ? '' : '{"rows":[') . "]}\n");
+        Output::write($this->stream, ($this->started ? '' : '{"rows":[') . "]}\n");
     }
 }

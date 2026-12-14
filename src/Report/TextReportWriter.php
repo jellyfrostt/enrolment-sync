@@ -19,6 +19,8 @@ use EnrolmentSync\Import\RowSink;
  */
 final class TextReportWriter implements RowSink, RemovalSink
 {
+    private const int SPOOL_MEMORY_BYTES = 1_048_576;
+
     /** @var resource */
     private $rows;
 
@@ -30,14 +32,14 @@ final class TextReportWriter implements RowSink, RemovalSink
      */
     public function __construct(private $stream)
     {
-        $this->rows = self::spool();
-        $this->removals = self::spool();
+        $this->rows = Output::spool(self::SPOOL_MEMORY_BYTES);
+        $this->removals = Output::spool(self::SPOOL_MEMORY_BYTES);
     }
 
     public function accept(PlannedRow|Removal $item): void
     {
         if ($item instanceof Removal) {
-            fwrite($this->removals, sprintf("  %s  %s  (%s)\n", $item->email, $item->courseCode, $item->role));
+            Output::write($this->removals, sprintf("  %s  %s  (%s)\n", $item->email, $item->courseCode, $item->role));
 
             return;
         }
@@ -49,7 +51,7 @@ final class TextReportWriter implements RowSink, RemovalSink
                 => sprintf('%s: %s -> %s', $c->field, $c->from ?? '(none)', $c->to ?? '(none)'),
             $item->changes,
         ));
-        fwrite($this->rows, sprintf(
+        Output::write($this->rows, sprintf(
             "  line %d (file line %d): %s %s: %s\n",
             $item->line,
             $item->physicalLine,
@@ -63,11 +65,11 @@ final class TextReportWriter implements RowSink, RemovalSink
     {
         $summary = $counts->toArray();
 
-        fwrite($this->stream, $title . "\n");
-        fwrite($this->stream, sprintf("Rows: %d\n", $counts->total()));
-        fwrite($this->stream, sprintf("Actions: %s\n", self::nonZero($summary['actions'])));
-        fwrite($this->stream, sprintf("Reasons: %s\n", self::nonZero($summary['reasons'])));
-        fwrite($this->stream, sprintf("Removals: %d\n", $removals));
+        Output::write($this->stream, $title . "\n"
+            . sprintf("Rows: %d\n", $counts->total())
+            . sprintf("Actions: %s\n", self::nonZero($summary['actions']))
+            . sprintf("Reasons: %s\n", self::nonZero($summary['reasons']))
+            . sprintf("Removals: %d\n", $removals));
         self::section($this->stream, 'Rows to review (update, skip, conflict):', $this->rows);
         self::section($this->stream, 'Removals (stored enrolments not in the file):', $this->removals);
     }
@@ -98,20 +100,8 @@ final class TextReportWriter implements RowSink, RemovalSink
         if (ftell($spool) === 0) {
             return;
         }
-        fwrite($out, "\n" . $heading . "\n");
-        rewind($spool);
-        stream_copy_to_stream($spool, $out);
+        Output::write($out, "\n" . $heading . "\n");
+        Output::copy($spool, $out);
         fclose($spool);
-    }
-
-    /**
-     * @return resource
-     */
-    private static function spool()
-    {
-        $stream = fopen('php://temp/maxmemory:1048576', 'w+b');
-        assert($stream !== false);
-
-        return $stream;
     }
 }

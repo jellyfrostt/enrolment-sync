@@ -6,6 +6,7 @@ namespace EnrolmentSync\Tests\Unit\Report;
 
 use EnrolmentSync\Domain\Action;
 use EnrolmentSync\Domain\Reason;
+use EnrolmentSync\Exception\OutputException;
 use EnrolmentSync\Import\Change;
 use EnrolmentSync\Import\Counts;
 use EnrolmentSync\Import\PlannedRow;
@@ -14,6 +15,7 @@ use EnrolmentSync\Report\JsonRowsWriter;
 use EnrolmentSync\Report\NdjsonRowWriter;
 use EnrolmentSync\Report\RejectsCsvWriter;
 use EnrolmentSync\Report\TextReportWriter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ReportWritersTest extends TestCase
@@ -128,6 +130,42 @@ final class ReportWritersTest extends TestCase
             . "  old@example.com  BIO150  (teacher)\n",
             self::contents($stream),
         );
+    }
+
+    /**
+     * @return iterable<string, array{'json'|'ndjson'|'rejects'|'text'}>
+     */
+    public static function writers(): iterable
+    {
+        yield 'json' => ['json'];
+        yield 'ndjson' => ['ndjson'];
+        yield 'rejects' => ['rejects'];
+        yield 'text' => ['text'];
+    }
+
+    /**
+     * @param 'json'|'ndjson'|'rejects'|'text' $writer
+     */
+    #[DataProvider('writers')]
+    public function testAFailedWriteIsAnErrorNotATruncatedReport(string $writer): void
+    {
+        $disk = @fopen('/dev/full', 'wb');
+        if ($disk === false) {
+            self::markTestSkipped('/dev/full is not available');
+        }
+        $row = self::row(1, Action::Skip, Reason::BadDate, 'x');
+
+        $this->expectException(OutputException::class);
+
+        match ($writer) {
+            'json' => (new JsonRowsWriter($disk))->accept($row),
+            'ndjson' => (new NdjsonRowWriter($disk))->accept($row),
+            'rejects' => (new RejectsCsvWriter($disk))->accept($row),
+            'text' => (static function (TextReportWriter $text) use ($row): void {
+                $text->accept($row);
+                $text->finish('Dry run', new Counts(), 0);
+            })(new TextReportWriter($disk)),
+        };
     }
 
     /**
