@@ -31,6 +31,10 @@
         "test": "phpunit",
         "test:unit": "phpunit --testsuite unit",
         "test:integration": "phpunit --testsuite integration",
+        "test:memory": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpunit --testsuite memory"
+        ],
         "analyse": "phpstan analyse --memory-limit=512M",
         "lint": "phpcs"
     }

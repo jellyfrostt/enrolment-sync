@@ -4,6 +4,7 @@
          bootstrap="vendor/autoload.php"
          colors="true"
          cacheDirectory=".phpunit.cache"
+         defaultTestSuite="unit,integration"
          failOnWarning="true"
          failOnRisky="true"
          failOnDeprecation="true"
@@ -17,6 +18,10 @@
         <!-- Integration tests need PostgreSQL; they use the sync_test database. -->
         <testsuite name="integration">
             <directory>tests/Integration</directory>
+        </testsuite>
+        <!-- 200,000-row file at memory_limit=128M; takes minutes, so not in the default run. -->
+        <testsuite name="memory">
+            <directory>tests/Memory</directory>
         </testsuite>
     </testsuites>
     <php>
