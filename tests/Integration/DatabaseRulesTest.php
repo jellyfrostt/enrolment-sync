@@ -132,6 +132,26 @@ final class DatabaseRulesTest extends IntegrationTestCase
         );
     }
 
+    public function testNewPersonWhoseNameSourceIsInTheSameChunkGetsTheRightNames(): void
+    {
+        $sink = $this->apply(CsvBuilder::csv([
+            ['course_code' => 'A', 'first_name' => 'Early', 'source_updated_at' => '2026-02-01T08:00:00'],
+            ['course_code' => 'B', 'first_name' => 'Later', 'source_updated_at' => '2026-02-03T08:00:00'],
+        ]));
+
+        self::assertSame(['1 create ok', '2 create ok'], $sink->summary());
+        self::assertSame('Later', $this->scalar('SELECT first_name FROM people'));
+        self::assertSame(2, $this->intScalar('SELECT count(*) FROM enrolments'));
+        $nameChanges = array_map(
+            static fn ($row): array => array_values(array_filter(
+                array_map(static fn ($change): array => $change->toArray(), $row->changes),
+                static fn (array $change): bool => $change['field'] === 'first_name',
+            )),
+            $sink->rows,
+        );
+        self::assertSame([[], [['field' => 'first_name', 'from' => null, 'to' => 'Later']]], $nameChanges);
+    }
+
     public function testNewerStoredNamesAreKept(): void
     {
         $this->apply(CsvBuilder::csv([

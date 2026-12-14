@@ -7,6 +7,7 @@ namespace EnrolmentSync\Tests\Integration;
 use EnrolmentSync\Exception\NoValidRowsException;
 use EnrolmentSync\Tests\Support\CsvBuilder;
 use EnrolmentSync\Tests\Support\IntegrationTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * "The file is the source of truth" (ARCHITECTURE §4.2).
@@ -44,6 +45,39 @@ final class RemovalsTest extends IntegrationTestCase
         );
         self::assertSame(3, $this->intScalar('SELECT count(*) FROM people'));
         self::assertSame(3, $this->intScalar('SELECT removed FROM import_runs ORDER BY id DESC LIMIT 1'));
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function removalCounts(): iterable
+    {
+        // Deletions go out in batches of 500; stored keys are read 1000 at a time.
+        yield 'one batch' => [500];
+        yield 'one batch and one row' => [501];
+        yield 'one full fetch' => [1000];
+        yield 'one full fetch and one row' => [1001];
+    }
+
+    #[DataProvider('removalCounts')]
+    public function testEveryRemovalIsDeletedAcrossBatchAndFetchBoundaries(int $count): void
+    {
+        $this->dropTables();
+        $stored = [];
+        for ($i = 0; $i < $count; $i++) {
+            $stored[] = ['email' => sprintf('p%04d@example.com', $i)];
+        }
+        $this->apply(CsvBuilder::csv($stored));
+
+        $sink = $this->apply(CsvBuilder::csv([['email' => 'new@example.com']]));
+
+        self::assertCount($count, $sink->removals);
+        self::assertSame('p0000@example.com', $sink->removals[0]->email);
+        self::assertSame(sprintf('p%04d@example.com', $count - 1), $sink->removals[$count - 1]->email);
+        self::assertSame(
+            [['email' => 'new@example.com']],
+            $this->rows('SELECT p.email FROM enrolments e JOIN people p ON p.id = e.person_id'),
+        );
     }
 
     public function testPreviewReportsRemovalsWithoutDeleting(): void
