@@ -85,10 +85,10 @@ final class ImportCommand extends Command
             $service = ($this->services)()->importService();
             if ($dryRun) {
                 $summary = $service->preview($file, $file, Origin::Cli, $sink, $sink);
-                [$counts, $removals] = [$summary->counts, $summary->removals];
+                [$counts, $removals, $refusal] = [$summary->counts, $summary->removals, $summary->applyRefusal];
             } else {
                 $result = $service->apply($file, $file, Origin::Cli, null, $sink, $sink);
-                [$counts, $removals] = [$result->counts, $result->removed];
+                [$counts, $removals, $refusal] = [$result->counts, $result->removed, null];
             }
         } catch (Throwable $error) {
             $rejectsTarget?->discard();
@@ -100,7 +100,7 @@ final class ImportCommand extends Command
             '%s of %s',
             $dryRun ? 'Dry run (nothing was written)' : 'Import applied',
             $file,
-        ), $counts, $removals);
+        ), $counts, $removals, $refusal);
         if ($rejects !== null) {
             $rejects->finish();
             try {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace EnrolmentSync\Report;
 
 use EnrolmentSync\Domain\Action;
+use EnrolmentSync\Exception\SyncException;
 use EnrolmentSync\Import\Change;
 use EnrolmentSync\Import\Counts;
 use EnrolmentSync\Import\PlannedRow;
@@ -14,7 +15,8 @@ use EnrolmentSync\Import\RowSink;
 
 /**
  * The CLI's human-readable report: summary (with a warning when rows were read as
- * Windows-1252), then every row that is not create/unchanged, then the removals. The summary
+ * Windows-1252, and first of all the error apply would fail with, if any), then every row that
+ * is not create/unchanged, then the removals. The summary
  * is only known at the end, so rows and removals are spooled to temporary streams (memory
  * first, disk when large) and copied after it.
  */
@@ -73,18 +75,36 @@ final class TextReportWriter implements RowSink, RemovalSink
         ));
     }
 
-    public function finish(string $title, Counts $counts, int $removals): void
+    /**
+     * @param ?SyncException $applyRefusal the error an apply of this file would fail with (dry run only);
+     *     then the removals are listed as what the file leaves out, not as what will be deleted
+     */
+    public function finish(string $title, Counts $counts, int $removals, ?SyncException $applyRefusal = null): void
     {
         $summary = $counts->toArray();
+        $refused = $applyRefusal !== null;
 
         Output::write($this->stream, $title . "\n"
+            . ($refused
+                ? sprintf("Apply would be refused (%s): %s\n", $applyRefusal->errorCode(), $applyRefusal->getMessage())
+                : '')
             . sprintf("Rows: %d\n", $counts->total())
             . sprintf("Actions: %s\n", self::nonZero($summary['actions']))
             . sprintf("Reasons: %s\n", self::nonZero($summary['reasons']))
-            . sprintf("Removals: %d\n", $removals)
+            . sprintf(
+                "Removals: %d%s\n",
+                $removals,
+                $refused && $removals > 0 ? ' (none would happen, because apply would be refused)' : '',
+            )
             . $this->windows1252Warning());
         self::section($this->stream, 'Rows to review (update, skip, conflict):', $this->rows);
-        self::section($this->stream, 'Removals (stored enrolments not in the file):', $this->removals);
+        self::section(
+            $this->stream,
+            $refused
+                ? 'Stored enrolments not in the file (not removed, because apply would be refused):'
+                : 'Removals (stored enrolments not in the file):',
+            $this->removals,
+        );
     }
 
     /** "Warning: 2 rows were not valid UTF-8 and were read as Windows-1252: lines 4, 9", or nothing. */

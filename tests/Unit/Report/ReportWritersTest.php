@@ -6,6 +6,7 @@ namespace EnrolmentSync\Tests\Unit\Report;
 
 use EnrolmentSync\Domain\Action;
 use EnrolmentSync\Domain\Reason;
+use EnrolmentSync\Exception\NoValidRowsException;
 use EnrolmentSync\Exception\OutputException;
 use EnrolmentSync\Import\Change;
 use EnrolmentSync\Import\Counts;
@@ -127,6 +128,26 @@ final class ReportWritersTest extends TestCase
             . "  line 2 (file line 3): update ok: status: active -> suspended\n"
             . "  line 3 (file line 4): skip bad_date: starts_at \"x\" is not an ISO-8601 date-time\n"
             . "\nRemovals (stored enrolments not in the file):\n"
+            . "  old@example.com  BIO150  (teacher)\n",
+            self::contents($stream),
+        );
+    }
+
+    public function testTextReportSaysWhenApplyWouldBeRefusedAndThatNothingIsRemoved(): void
+    {
+        $stream = self::stream();
+        $writer = new TextReportWriter($stream);
+        $writer->accept(new Removal('old@example.com', 'BIO150', 'teacher'));
+        $writer->finish('Dry run of x.csv', new Counts(), 1, new NoValidRowsException('Cannot apply "x.csv": no rows.'));
+
+        self::assertSame(
+            "Dry run of x.csv\n"
+            . "Apply would be refused (no_valid_rows): Cannot apply \"x.csv\": no rows.\n"
+            . "Rows: 0\n"
+            . "Actions: none\n"
+            . "Reasons: none\n"
+            . "Removals: 1 (none would happen, because apply would be refused)\n"
+            . "\nStored enrolments not in the file (not removed, because apply would be refused):\n"
             . "  old@example.com  BIO150  (teacher)\n",
             self::contents($stream),
         );

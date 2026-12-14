@@ -179,6 +179,23 @@ final class RemovalsTest extends IntegrationTestCase
         }
     }
 
+    public function testTheCliDryRunSaysApplyWouldBeRefusedButKeepsTheJsonShape(): void
+    {
+        $file = $this->temporaryFile(CsvBuilder::HEADER . "\n");
+
+        $text = self::runCli(['import', '--file', $file, '--dry-run']);
+        $json = self::runCli(['import', '--file', $file, '--dry-run', '--format=json']);
+
+        self::assertSame(0, $text->exitCode, $text->stderr);
+        self::assertStringContainsString(
+            "\nApply would be refused (no_valid_rows): Cannot apply \"$file\": it has no valid rows",
+            $text->stdout,
+        );
+        self::assertStringContainsString("\nRemovals: 4 (none would happen, because apply would be refused)\n", $text->stdout);
+        self::assertSame(0, $json->exitCode, $json->stderr);
+        self::assertSame("{\"rows\":[]}\n", $json->stdout);
+    }
+
     public function testThePreviewOfAnApplicableFileHasNoRefusal(): void
     {
         $file = $this->temporaryFile(CsvBuilder::csv([self::STORED[0]]));
