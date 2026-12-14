@@ -12,9 +12,10 @@ use EnrolmentSync\Validation\RowValidator;
  * Pass 1 of the planner: what the whole file says, kept as compact scalars so a
  * 200,000-row file fits in 128 MB (ARCHITECTURE §5). No per-row objects are stored.
  *
- * Per enrolment key one int packs the first valid row's line, its role and a role-conflict bit.
- * Without a conflict every valid row of a key has the same role, so the first one is the
- * in-file winner (rule 3) and later ones are duplicates or stale.
+ * Per enrolment key one int packs the first valid row's line and its role. Without a role
+ * conflict every valid row of a key has the same role, so the first one is the in-file winner
+ * (rule 3) and later ones are duplicates or stale. Keys whose valid rows carry more than one
+ * role (rare) are also listed with each role's first line, for the conflict messages.
  *
  * Keys are fixed-size binary hashes, not the emails and course codes themselves (up to a few
  * hundred bytes each), so memory does not grow with their length. A person key is the 16-byte
@@ -26,11 +27,13 @@ use EnrolmentSync\Validation\RowValidator;
 final class InFileIndex
 {
     private const array ROLE_CODES = ['student' => 0, 'teacher' => 1, 'assistant' => 2];
-    private const int CONFLICT_BIT = 1;
     private const int PERSON_KEY_BYTES = 16;
 
-    /** @var array<string, int> enrolment key => winner line << 3 | role code << 1 | conflict bit */
+    /** @var array<string, int> enrolment key => first valid row's line << 2 | its role code */
     private array $enrolments = [];
+
+    /** @var array<string, array<string, int>> enrolment key => role => first line, only for role conflicts */
+    private array $roleConflicts = [];
 
     /** @var list<int> source_updated_at (UTC microseconds) per data line, index = line - 1; 0 if invalid */
     private array $sourceUpdatedAt = [];
@@ -59,11 +62,12 @@ final class InFileIndex
             $index->validRows++;
             $index->sourceUpdatedAt[] = $row->sourceUpdatedAt;
             $key = self::key($row->email, $row->courseCode);
-            $roleCode = self::ROLE_CODES[$row->role];
-            if (!isset($index->enrolments[$key])) {
-                $index->enrolments[$key] = $record->line << 3 | $roleCode << 1;
-            } elseif (($index->enrolments[$key] >> 1 & 3) !== $roleCode) {
-                $index->enrolments[$key] |= self::CONFLICT_BIT;
+            $first = $index->enrolments[$key] ?? null;
+            if ($first === null) {
+                $index->enrolments[$key] = $record->line << 2 | self::ROLE_CODES[$row->role];
+            } elseif (($first & 3) !== self::ROLE_CODES[$row->role]) {
+                $index->roleConflicts[$key] ??= [self::roleName($first & 3) => $first >> 2];
+                $index->roleConflicts[$key][$row->role] ??= $record->line;
             }
         }
         $index->chooseNameSources();
@@ -92,22 +96,21 @@ final class InFileIndex
         return $this->validRows;
     }
 
-    /** Rule 2: valid rows of this email and course carry more than one role. */
-    public function hasRoleConflict(string $email, string $courseCode): bool
+    /**
+     * Rule 2: the roles of this email and course, each with the line where it first appears,
+     * in line order; empty when all its valid rows have the same role.
+     *
+     * @return array<string, int> role => line
+     */
+    public function conflictingRoles(string $email, string $courseCode): array
     {
-        return ($this->packed($email, $courseCode) & self::CONFLICT_BIT) === self::CONFLICT_BIT;
+        return $this->roleConflicts[self::key($email, $courseCode)] ?? [];
     }
 
     /** Line of the first valid row for this email and course. */
     public function firstLine(string $email, string $courseCode): int
     {
-        return $this->packed($email, $courseCode) >> 3;
-    }
-
-    /** Role of the first valid row for this email and course. */
-    public function firstRole(string $email, string $courseCode): string
-    {
-        return (string) array_search($this->packed($email, $courseCode) >> 1 & 3, self::ROLE_CODES, true);
+        return $this->enrolments[self::key($email, $courseCode)] >> 2;
     }
 
     public function sourceUpdatedAtOfLine(int $line): int
@@ -128,9 +131,9 @@ final class InFileIndex
         return isset($this->enrolments[$key]) || isset($this->invalidRowKeys[$key]);
     }
 
-    private function packed(string $email, string $courseCode): int
+    private static function roleName(int $roleCode): string
     {
-        return $this->enrolments[self::key($email, $courseCode)];
+        return (string) array_search($roleCode, self::ROLE_CODES, true);
     }
 
     /**
@@ -141,11 +144,11 @@ final class InFileIndex
     private function chooseNameSources(): void
     {
         foreach ($this->enrolments as $key => $packed) {
-            if (($packed & self::CONFLICT_BIT) === self::CONFLICT_BIT) {
+            if (isset($this->roleConflicts[$key])) {
                 continue;
             }
             $person = substr((string) $key, 0, self::PERSON_KEY_BYTES);
-            $line = $packed >> 3;
+            $line = $packed >> 2;
             $current = $this->nameSourceLines[$person] ?? null;
             if ($current === null || $this->sourceUpdatedAtOfLine($line) > $this->sourceUpdatedAtOfLine($current)) {
                 $this->nameSourceLines[$person] = $line;

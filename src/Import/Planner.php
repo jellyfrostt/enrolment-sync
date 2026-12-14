@@ -72,14 +72,19 @@ final class Planner
         CsvRecord $record,
         ValidRow $row,
     ): PlannedRow|PendingWinner {
-        $firstLine = $index->firstLine($row->email, $row->courseCode);
-        if ($index->hasRoleConflict($row->email, $row->courseCode)) {
+        $roles = $index->conflictingRoles($row->email, $row->courseCode);
+        if ($roles !== []) {
+            $firstLines = [];
+            foreach ($roles as $role => $line) {
+                $firstLines[] = sprintf('%s (line %d)', $role, $line);
+            }
+
             return $this->row($file, $record, $row, Action::Conflict, Reason::RoleConflictInFile, sprintf(
-                'this email and course appear with more than one role in the file (line %d has role "%s")',
-                $firstLine,
-                $index->firstRole($row->email, $row->courseCode),
+                'same email and course appear with different roles in this file: %s',
+                implode(', ', $firstLines),
             ));
         }
+        $firstLine = $index->firstLine($row->email, $row->courseCode);
         if ($firstLine !== $record->line) {
             $winnerUpdatedAt = $index->sourceUpdatedAtOfLine($firstLine);
             if ($row->sourceUpdatedAt < $winnerUpdatedAt) {

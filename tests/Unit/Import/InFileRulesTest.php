@@ -117,7 +117,7 @@ final class InFileRulesTest extends TestCase
         self::assertSame('a@example.com', $rows[1]->email);
         self::assertSame('teacher', $rows[1]->role);
         self::assertSame(
-            'this email and course appear with more than one role in the file (line 1 has role "student")',
+            'same email and course appear with different roles in this file: student (line 1), teacher (line 2)',
             $rows[1]->message,
         );
         self::assertSame(
@@ -131,6 +131,25 @@ final class InFileRulesTest extends TestCase
             static fn ($change): string => $change->field,
             array_slice($rows[2]->changes, -2),
         ));
+    }
+
+    public function testEveryRowOfARoleConflictNamesEachRoleWithItsFirstLine(): void
+    {
+        $rows = $this->plan(CsvBuilder::csv([
+            ['role' => 'student'],
+            ['role' => 'student'],
+            ['course_code' => 'OTHER'],
+            ['role' => 'teacher'],
+            ['role' => 'assistant'],
+            ['role' => 'teacher'],
+        ]))->rows;
+
+        $expected = 'same email and course appear with different roles in this file: '
+            . 'student (line 1), teacher (line 4), assistant (line 5)';
+        foreach ([0, 1, 3, 4, 5] as $position) {
+            self::assertSame($expected, $rows[$position]->message, 'line ' . ($position + 1));
+        }
+        self::assertNull($rows[2]->message);
     }
 
     public function testNameSourceIsTheNewestNonConflictingWinnerWithTiesToTheEarliestLine(): void
