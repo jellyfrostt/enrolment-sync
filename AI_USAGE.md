@@ -61,6 +61,11 @@ that apply deletes whatever is missing.
   lock. Its replacement did fail without the lock, but because of a `CREATE TABLE` race, not the
   state check. The test now uses two different overlapping files and fails 3 out of 3 times with
   the lock removed.
+- Every test passed, yet `docker compose up` from a fresh clone never started the UI: the first
+  `composer install` outlasted the API's healthcheck. Over HTTP, a 200,000-row preview hit PHP's
+  30-second limit. Neither was visible locally, because my stack already had `vendor/` and the
+  memory tests only exercised the CLI. A final requirements audit that started from a clean clone
+  found both.
 - An agent added an extra `ANALYZE` between write phases on a theory about cached foreign-key
   plans. It made no measurable difference (51.7 s vs 52.8 s) and was removed.
 - While writing the failing test for "`--rejects` may overwrite the input file", an agent pointed
