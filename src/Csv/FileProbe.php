@@ -10,7 +10,7 @@ use EnrolmentSync\Exception\FileException;
 /**
  * One streaming pass over the raw bytes: SHA-256 of the file, its encoding (BOM, else
  * UTF-8 if every byte sequence is valid, else Windows-1252) and whether it uses
- * old Mac CR-only line endings.
+ * old Mac CR-only line endings. A file with a BOM must be valid in the encoding it names.
  */
 final readonly class FileProbe
 {
@@ -39,15 +39,20 @@ final readonly class FileProbe
         $sawLf = false;
         $sawCr = false;
         $size = 0;
+        $utf16 = null;
 
         while (($chunk = fread($handle, self::CHUNK_BYTES)) !== false && $chunk !== '') {
             hash_update($hash, $chunk);
             if ($size === 0) {
                 [$encoding, $bomLength] = self::bom($chunk);
                 $chunk = substr($chunk, $bomLength);
+                $utf16 = $encoding === Encoding::Utf16Le || $encoding === Encoding::Utf16Be
+                    ? new Utf16Validator($encoding)
+                    : null;
             }
             $size += strlen($chunk) + ($size === 0 ? $bomLength : 0);
-            if ($encoding === Encoding::Utf16Le || $encoding === Encoding::Utf16Be) {
+            if ($utf16 !== null) {
+                $utf16->check($chunk);
                 continue;
             }
             $sawLf = $sawLf || str_contains($chunk, "\n");
@@ -65,9 +70,7 @@ final readonly class FileProbe
         if ($encoding === Encoding::Utf8 && !$validUtf8) {
             throw new CsvFormatException('The file starts with a UTF-8 byte order mark but is not valid UTF-8.');
         }
-        if (($encoding === Encoding::Utf16Le || $encoding === Encoding::Utf16Be) && ($size - $bomLength) % 2 !== 0) {
-            throw new CsvFormatException('The file has a UTF-16 byte order mark but an odd number of bytes.');
-        }
+        $utf16?->finish();
 
         return new self(
             hash_final($hash),

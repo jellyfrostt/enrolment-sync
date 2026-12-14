@@ -10,6 +10,7 @@ use EnrolmentSync\Csv\Encoding;
 use EnrolmentSync\Exception\CsvFormatException;
 use EnrolmentSync\Exception\FileException;
 use EnrolmentSync\Tests\Support\TemporaryFiles;
+use EnrolmentSync\Tests\Support\Utf16Files;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -92,6 +93,49 @@ final class CsvFileTest extends TestCase
         $this->expectException(CsvFormatException::class);
 
         CsvFile::open($this->temporaryFile("\xEF\xBB\xBF" . self::HEADER . "\nZo\xEB\n"));
+    }
+
+    public function testInvalidUtf16IsAFileErrorNamingTheLineInsteadOfAnEarlyEndOfFile(): void
+    {
+        $bytes = Utf16Files::enrolments(2000, corruptRow: 1500);
+
+        $this->expectException(CsvFormatException::class);
+        $this->expectExceptionMessage('is not valid UTF-16LE near line 1501');
+
+        $this->records(CsvFile::open($this->temporaryFile($bytes)));
+    }
+
+    public function testLoneSurrogateAtTheEndOfAUtf16FileIsAFileError(): void
+    {
+        $bytes = "\xFE\xFF" . mb_convert_encoding(self::HEADER . "\n", 'UTF-16BE', 'UTF-8') . "\xD8\x00";
+
+        $this->expectException(CsvFormatException::class);
+        $this->expectExceptionMessage('is not valid UTF-16BE near line 2');
+
+        CsvFile::open($this->temporaryFile($bytes));
+    }
+
+    public function testUtf16WithAnOddNumberOfBytesIsAFileError(): void
+    {
+        $bytes = "\xFF\xFE" . mb_convert_encoding(self::HEADER . "\n", 'UTF-16LE', 'UTF-8') . 'x';
+
+        $this->expectException(CsvFormatException::class);
+        $this->expectExceptionMessage('odd number of bytes');
+
+        CsvFile::open($this->temporaryFile($bytes));
+    }
+
+    public function testSurrogatePairAcrossTheProbeChunkBoundaryIsValidUtf16(): void
+    {
+        $header = mb_convert_encoding(self::HEADER . "\n", 'UTF-16LE', 'UTF-8');
+        // BOM + header + padding puts the pair's high surrogate in the last two bytes of the first 64 KiB.
+        $padding = str_repeat('a', intdiv(65536 - 2 - strlen($header) - 2, 2));
+        $bytes = "\xFF\xFE" . $header . mb_convert_encoding($padding . "\u{1F600}@example.com,Jo,Doe,CS101,student,"
+            . "2026-03-01,2026-11-01,active,2026-02-01\n", 'UTF-16LE', 'UTF-8');
+
+        $records = $this->records(CsvFile::open($this->temporaryFile($bytes)));
+
+        self::assertStringEndsWith("a\u{1F600}@example.com", $records[0]->values[0]);
     }
 
     /**
