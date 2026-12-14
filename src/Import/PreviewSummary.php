@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace EnrolmentSync\Import;
 
 use DateTimeImmutable;
+use EnrolmentSync\Exception\NoValidRowsException;
 
 /**
  * Result of ImportService::preview(); the rows themselves went to the RowSink.
@@ -25,6 +26,8 @@ final readonly class PreviewSummary
         public int $revision,
         /** null when APP_SECRET is not configured */
         public ?PreviewToken $token,
+        /** the error apply would fail with for this file (no row can be applied), or null */
+        public ?NoValidRowsException $applyRefusal = null,
     ) {
         $this->windows1252Rows = $counts->windows1252Rows();
     }
@@ -33,7 +36,8 @@ final readonly class PreviewSummary
      * @return array{
      *     file_name: string, file_sha256: string, created_at: string, total_rows: int,
      *     counts: array{actions: array<string, int>, reasons: array<string, int>},
-     *     removals: int, revision: int, token: ?string, token_expires_at: ?string, windows1252_rows: int
+     *     removals: int, revision: int, token: ?string, token_expires_at: ?string, windows1252_rows: int,
+     *     apply_refusal: ?array{code: string, message: string}
      * }
      */
     public function toArray(): array
@@ -49,6 +53,17 @@ final readonly class PreviewSummary
             'token' => $this->token?->value,
             'token_expires_at' => $this->token?->expiresAt->format(DATE_ATOM),
             'windows1252_rows' => $this->windows1252Rows,
+            'apply_refusal' => $this->applyRefusalArray(),
         ];
+    }
+
+    /**
+     * @return ?array{code: string, message: string} the apply_refusal of the HTTP and MCP previews
+     */
+    public function applyRefusalArray(): ?array
+    {
+        return $this->applyRefusal === null
+            ? null
+            : ['code' => $this->applyRefusal->errorCode(), 'message' => $this->applyRefusal->getMessage()];
     }
 }

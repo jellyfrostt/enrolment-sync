@@ -89,6 +89,7 @@ final class ImportService
                 $removalCount,
                 $revision,
                 $this->tokens->issue($file->sha256(), $revision, $origin),
+                self::applyRefusal($index, $fileName),
             );
         });
     }
@@ -113,15 +114,9 @@ final class ImportService
         $validator = new RowValidator($startedAt, $this->maxFutureSkewSeconds);
         $file = CsvFile::open($path, $fileName);
         $index = InFileIndex::build($file, $validator);
-        // The file is the source of truth for removals, so a file without a single row that can be
-        // applied (a broken export) must not be allowed to delete everything else.
-        if ($index->winners() === 0) {
-            throw new NoValidRowsException(sprintf(
-                'Refusing to apply "%s": it has no valid rows that can be applied (invalid rows and rows in a'
-                . ' role conflict do not count). Applying it would delete every stored enrolment that the file'
-                . ' does not mention.',
-                $fileName,
-            ));
+        $refusal = self::applyRefusal($index, $fileName);
+        if ($refusal !== null) {
+            throw $refusal;
         }
 
         return $this->database->transaction(
@@ -164,6 +159,27 @@ final class ImportService
                 );
             },
         );
+    }
+
+    /**
+     * Why apply refuses this file, or null if it may run. Preview reports the same error, so the
+     * refusal is visible before anyone tries to apply.
+     *
+     * The file is the source of truth for removals, so a file without a single row that can be
+     * applied (a broken export) must not be allowed to delete everything else (ARCHITECTURE §4.2).
+     */
+    private static function applyRefusal(InFileIndex $index, string $fileName): ?NoValidRowsException
+    {
+        if ($index->winners() > 0) {
+            return null;
+        }
+
+        return new NoValidRowsException(sprintf(
+            'Cannot apply "%s": it has no valid rows that can be applied (invalid rows and rows in a role'
+            . ' conflict do not count). Applying it would delete every stored enrolment that the file does'
+            . ' not mention.',
+            $fileName,
+        ));
     }
 
     /**

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace EnrolmentSync\Tests\Integration;
 
 use EnrolmentSync\Exception\NoValidRowsException;
+use EnrolmentSync\Import\Origin;
+use EnrolmentSync\Tests\Support\CollectingSink;
 use EnrolmentSync\Tests\Support\CsvBuilder;
 use EnrolmentSync\Tests\Support\IntegrationTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -20,6 +22,10 @@ final class RemovalsTest extends IntegrationTestCase
         ['email' => 'b@example.com', 'course_code' => 'CS101'],
         ['email' => 'c@example.com', 'course_code' => 'MATH200'],
     ];
+
+    private const string REFUSAL = 'Cannot apply "test.csv": it has no valid rows that can be applied (invalid rows'
+        . ' and rows in a role conflict do not count). Applying it would delete every stored enrolment that the'
+        . ' file does not mention.';
 
     protected function setUp(): void
     {
@@ -125,12 +131,7 @@ final class RemovalsTest extends IntegrationTestCase
             ]));
             self::fail('Apply should have been refused.');
         } catch (NoValidRowsException $e) {
-            self::assertSame(
-                'Refusing to apply "test.csv": it has no valid rows that can be applied (invalid rows and rows'
-                . ' in a role conflict do not count). Applying it would delete every stored enrolment that'
-                . ' the file does not mention.',
-                $e->getMessage(),
-            );
+            self::assertSame(self::REFUSAL, $e->getMessage());
         }
 
         self::assertSame(4, $this->intScalar('SELECT count(*) FROM enrolments'));
@@ -141,5 +142,50 @@ final class RemovalsTest extends IntegrationTestCase
         $this->expectException(NoValidRowsException::class);
 
         $this->apply(CsvBuilder::HEADER . "\n");
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function filesApplyRefuses(): iterable
+    {
+        yield 'header only' => [CsvBuilder::HEADER . "\n"];
+        yield 'only role conflicts and invalid rows' => [CsvBuilder::csv([
+            ['email' => 'c@example.com', 'course_code' => 'MATH200', 'role' => 'teacher'],
+            ['email' => 'c@example.com', 'course_code' => 'MATH200', 'role' => 'student'],
+            ['email' => 'broken'],
+        ])];
+    }
+
+    #[DataProvider('filesApplyRefuses')]
+    public function testThePreviewSaysApplyWillBeRefusedWithTheSameError(string $csv): void
+    {
+        $file = $this->temporaryFile($csv);
+
+        $summary = $this->service()->preview($file, 'test.csv', Origin::Cli, new CollectingSink());
+
+        self::assertNotNull($summary->applyRefusal);
+        self::assertSame('no_valid_rows', $summary->applyRefusal->errorCode());
+        self::assertSame(self::REFUSAL, $summary->applyRefusal->getMessage());
+        self::assertSame(
+            ['code' => 'no_valid_rows', 'message' => self::REFUSAL],
+            $summary->toArray()['apply_refusal'],
+        );
+        try {
+            $this->service()->apply($file, 'test.csv', Origin::Cli, null, new CollectingSink());
+            self::fail('Apply should have been refused.');
+        } catch (NoValidRowsException $e) {
+            self::assertSame($summary->applyRefusal->getMessage(), $e->getMessage());
+        }
+    }
+
+    public function testThePreviewOfAnApplicableFileHasNoRefusal(): void
+    {
+        $file = $this->temporaryFile(CsvBuilder::csv([self::STORED[0]]));
+
+        $summary = $this->service()->preview($file, 'test.csv', Origin::Cli, new CollectingSink());
+
+        self::assertNull($summary->applyRefusal);
+        self::assertNull($summary->toArray()['apply_refusal']);
     }
 }
