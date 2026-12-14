@@ -183,6 +183,30 @@ test('lists the enrolments that will be removed', async () => {
   expect(api.requestsTo('GET', '/removals')[0]?.url.searchParams.get('offset')).toBe('0');
 });
 
+test('when apply will be refused, says why, disables Apply and removes nothing', async () => {
+  fakeApi();
+  const message = 'Cannot apply "enrolments.csv": it has no valid rows that can be applied.';
+  renderPreview(makePreview(sampleRows(), { apply_refusal: { code: 'no_valid_rows', message } }));
+
+  const apply = screen.getByRole('button', { name: 'Apply import…' });
+  expect(apply).toBeDisabled();
+  expect(apply).toHaveAccessibleDescription(`This file cannot be applied: ${message} Fix the file and upload it again.`);
+  expect(screen.getByRole('status', { name: 'This file cannot be applied' })).toHaveTextContent(message);
+  const panel = screen.getByRole('region', { name: 'Enrolments not in this file (3)' });
+  expect(within(panel).getByText(/none of them will be removed/)).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: /will be removed/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/not in this file will be removed/)).not.toBeInTheDocument();
+  expect(await within(panel).findByText('old2@example.com')).toBeInTheDocument();
+});
+
+test('Apply is enabled when the file can be applied', async () => {
+  setup();
+  await screen.findByText('Rows 1–50 of 57');
+
+  expect(screen.getByRole('button', { name: 'Apply import…' })).toBeEnabled();
+  expect(screen.queryByText(/cannot be applied/)).not.toBeInTheDocument();
+});
+
 test('does not fetch removals when there are none', async () => {
   const api = fakeApi({ removals: [] });
   renderPreview(makePreview(sampleRows(), { removals: 0 }));

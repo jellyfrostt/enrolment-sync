@@ -126,6 +126,7 @@ export function makePreview(rows: PreviewRow[], over: Partial<ImportPreview> = {
     counts: countsOf(rows),
     removals: sampleRemovals.length,
     windows1252_rows: 0,
+    apply_refusal: null,
     token: 'token-1',
     token_expires_at: '2026-12-14T01:30:00Z',
     status: 'previewed',

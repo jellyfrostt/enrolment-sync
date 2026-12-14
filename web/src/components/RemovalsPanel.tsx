@@ -10,21 +10,33 @@ const PAGE_SIZE = 50;
 interface Props {
   importId: string;
   count: number;
+  /** The server will refuse to apply this file, so nothing will actually be removed. */
+  applyRefused: boolean;
 }
 
-/** Stored enrolments that are not in the file and will be deleted on apply. */
-export function RemovalsPanel({ importId, count }: Props) {
+/** Stored enrolments that are not in the file and will be deleted on apply (unless apply is refused). */
+export function RemovalsPanel({ importId, count, applyRefused }: Props) {
+  const heading = applyRefused ? 'Enrolments not in this file' : 'Enrolments that will be removed';
   return (
     <section aria-labelledby="removals-heading" className="panel">
-      <h3 id="removals-heading">Enrolments that will be removed ({formatCount(count)})</h3>
+      <h3 id="removals-heading">
+        {heading} ({formatCount(count)})
+      </h3>
       {count === 0 ? (
         <p>Every stored enrolment appears in this file, so nothing will be removed.</p>
       ) : (
         <>
-          <p>
-            These enrolments are in the database but not in this file. The file is the source of
-            truth, so applying the import deletes them. People records are kept.
-          </p>
+          {applyRefused ? (
+            <p>
+              These enrolments are in the database but not in this file. This file cannot be
+              applied, so none of them will be removed.
+            </p>
+          ) : (
+            <p>
+              These enrolments are in the database but not in this file. The file is the source of
+              truth, so applying the import deletes them. People records are kept.
+            </p>
+          )}
           <RemovalsTable importId={importId} />
         </>
       )}

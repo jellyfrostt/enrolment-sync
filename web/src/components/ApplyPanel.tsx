@@ -50,6 +50,21 @@ export function ApplyPanel({ file, preview, onApplied, onPreviewed }: Props) {
   const rejected = rejectedCount(actions);
   const status = error instanceof ApiError ? error.status : undefined;
 
+  if (preview.apply_refusal) {
+    // The server would answer 422 no_valid_rows; say so now instead of after a confirmation.
+    return (
+      <section aria-labelledby="apply-heading" className="panel apply">
+        <h3 id="apply-heading">Apply</h3>
+        <button type="button" className="primary" disabled aria-describedby="apply-refused">
+          Apply import…
+        </button>
+        <p id="apply-refused" className="notice">
+          This file cannot be applied: {preview.apply_refusal.message} Fix the file and upload it again.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="apply-heading" className="panel apply">
       <h3 id="apply-heading">Apply</h3>

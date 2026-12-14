@@ -24,7 +24,15 @@ export function PreviewStep({ file, preview, onApplied, onPreviewed, onStartOver
         {formatCount(preview.total_rows)} data rows · previewed <Timestamp value={preview.created_at} /> ·
         nothing has been written yet
       </p>
-      <p className="plan-summary">{describePlan(preview.counts.actions, preview.removals)}</p>
+      <p className="plan-summary">
+        {describePlan(preview.counts.actions, preview.removals, preview.apply_refusal !== null)}
+      </p>
+      {preview.apply_refusal && (
+        <div className="notice warning" role="status" aria-labelledby="apply-refusal-heading">
+          <strong id="apply-refusal-heading">This file cannot be applied</strong>
+          <p>{preview.apply_refusal.message}</p>
+        </div>
+      )}
       {preview.windows1252_rows > 0 && (
         <p className="notice" role="status">
           {preview.windows1252_rows === 1
@@ -41,7 +49,7 @@ export function PreviewStep({ file, preview, onApplied, onPreviewed, onStartOver
       </div>
 
       <RowsBrowser preview={preview} />
-      <RemovalsPanel importId={preview.id} count={preview.removals} />
+      <RemovalsPanel importId={preview.id} count={preview.removals} applyRefused={preview.apply_refusal !== null} />
       <ApplyPanel file={file} preview={preview} onApplied={onApplied} onPreviewed={onPreviewed} />
     </section>
   );

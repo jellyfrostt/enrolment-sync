@@ -22,6 +22,14 @@ test('describePlan uses the singular for one removal and says so when there are 
   expect(describePlan(actions(), 0)).toContain('no existing enrolments will be removed.');
 });
 
+test('describePlan does not promise removals for a file that cannot be applied', () => {
+  expect(describePlan(actions({ skip: 2 }), 3, true)).toBe(
+    '0 will be created, 0 updated, 0 unchanged, 2 skipped, 0 in conflict; ' +
+      '3 existing enrolments are not in this file, but this file cannot be applied, so nothing will be removed.',
+  );
+  expect(describePlan(actions({ skip: 2 }), 0, true)).toMatch(/; this file cannot be applied\.$/);
+});
+
 test('rejectedCount adds skipped and conflicting rows', () => {
   expect(rejectedCount(actions({ skip: 2, conflict: 3, create: 9 }))).toBe(5);
 });
