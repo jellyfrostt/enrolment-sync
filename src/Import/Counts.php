@@ -35,11 +35,6 @@ final class Counts
         return $this->actions[$action->value];
     }
 
-    public function reason(Reason $reason): int
-    {
-        return $this->reasons[$reason->value];
-    }
-
     public function total(): int
     {
         return array_sum($this->actions);
