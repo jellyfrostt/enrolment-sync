@@ -97,7 +97,8 @@ final class ImportService
     /**
      * Makes the database match the file, in one transaction under the import lock.
      * The plan is recomputed inside the lock; a token, when given, must match the file and
-     * the database revision it was issued for, and have been issued by a preview from $origin. Creates the schema if it does not exist.
+     * the database revision it was issued for, and have been issued by a preview from $origin.
+     * Creates the schema if it does not exist.
      *
      * @throws FileException|CsvFormatException|NoValidRowsException|DatabaseException
      * @throws ImportBusyException|PreviewTokenException|ConfigurationException

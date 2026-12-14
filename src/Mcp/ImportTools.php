@@ -80,7 +80,8 @@ final readonly class ImportTools implements ToolSet
             $refusal === null
                 ? sprintf('Enrolments the file would remove: %d.', $summary->removals)
                 : sprintf(
-                    'Enrolments not in the file: %d (none will be removed, because apply_import will refuse this file).',
+                    'Enrolments not in the file: %d (none will be removed, because apply_import will refuse'
+                    . ' this file).',
                     $summary->removals,
                 ),
             ...array_map(

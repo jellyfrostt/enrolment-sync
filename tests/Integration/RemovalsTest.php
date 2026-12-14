@@ -191,7 +191,10 @@ final class RemovalsTest extends IntegrationTestCase
             "\nApply would be refused (no_valid_rows): Cannot apply \"$file\": it has no valid rows",
             $text->stdout,
         );
-        self::assertStringContainsString("\nRemovals: 4 (none would happen, because apply would be refused)\n", $text->stdout);
+        self::assertStringContainsString(
+            "\nRemovals: 4 (none would happen, because apply would be refused)\n",
+            $text->stdout,
+        );
         self::assertSame(0, $json->exitCode, $json->stderr);
         self::assertSame("{\"rows\":[]}\n", $json->stdout);
     }
