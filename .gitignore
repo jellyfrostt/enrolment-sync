@@ -1,0 +1,10 @@
+/vendor/
+/var/*
+!/var/.gitkeep
+/.phpunit.cache/
+/.php-cs-fixer.cache
+.env
+node_modules/
+/web/dist/
+/web/coverage/
+*.log
