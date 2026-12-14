@@ -23,8 +23,9 @@ docker compose up
 | `api` | PHP 8.4 HTTP API; runs `composer install` and `create-schema` on start | <http://localhost:8080/api/health> |
 | `web` | React + TypeScript UI (Vite dev server, proxies `/api` to `api`) | <http://localhost:5173> |
 
-The first start installs dependencies (a minute or two). Then open <http://localhost:5173>,
-upload `sample/enrolments_sample.csv`, review the preview and apply it.
+The first start installs PHP and Node dependencies, which can take several minutes (about 5 on
+Docker Desktop for Windows, mostly writing `vendor/` through the bind mount). Then open
+<http://localhost:5173>, upload `sample/enrolments_sample.csv`, review the preview and apply it.
 
 Settings are environment variables; to change them, copy `.env.example` to `.env` and edit it
 (see [Configuration](#configuration)).
@@ -156,7 +157,7 @@ the same file.
 | `APP_SECRET` | compose: a development value | signs preview tokens. **Set your own outside development** |
 | `PREVIEW_TOKEN_TTL` | `1800` | seconds a preview token stays valid |
 | `IMPORT_LOCK_TIMEOUT` | `10` | seconds an apply waits for another running import (0 = do not wait) |
-| `MAX_FUTURE_SKEW` | `86400` | how far `source_updated_at` may be in the future before the row is rejected |
+| `MAX_FUTURE_SKEW` | `86400` | how far `source_updated_at` may be in the future before the row gets a warning |
 | `STORAGE_DIR` | `var` | uploaded files and preview results for the HTTP API |
 | `MCP_FILE_ROOT` | current directory | the only directory the MCP server reads from |
 | `API_PORT`, `WEB_PORT` | `8080`, `5173` | host ports published by compose |

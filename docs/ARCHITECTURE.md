@@ -37,6 +37,8 @@ no global state (no static singletons; dependencies are passed in).
   * UTF-16 LE/BE BOM: validated chunk by chunk and transcoded to UTF-8. An invalid sequence (an
     unpaired surrogate, an odd byte count) is a file-level error naming the approximate line,
     never the end of the file.
+* A file without a BOM whose first characters alternate with NUL bytes is UTF-16 without a BOM:
+  a file-level error that says so and suggests saving as UTF-8 or as UTF-16 with a BOM.
 * Without a BOM the file is UTF-8, but each record that is not valid UTF-8 is decoded as
   Windows-1252 on its own. Such rows are counted: `windows1252_rows` in the API and MCP previews,
   a warning in the UI, and a warning with up to 10 line numbers in the CLI text report.
@@ -73,9 +75,10 @@ no global state (no static singletons; dependencies are passed in).
   exits with code 3.
 * A record whose fields are all empty (blank line, `,,,,,,,,`) is not a data row: it is not
   emitted and does not consume a line number.
-* A record with fewer fields than the header, or with non-empty fields beyond it, is rejected as
-  `missing_field` (for extra fields, the message says the column count is wrong). Empty extra
-  fields are ignored.
+* A record with fewer fields than the header is rejected as `missing_field` only if a required
+  column is among the missing ones; missing trailing columns that are not required (such as
+  `notes`) count as empty. A record with non-empty fields beyond the header is rejected as
+  `missing_field` (the message says the column count is wrong). Empty extra fields are ignored.
 * An unterminated quote, or a single record larger than 1 MiB, is a file-level error naming the
   physical line where the record started.
 * A zero-byte file is a file-level error. A header-only file is valid and has zero rows.
@@ -120,13 +123,16 @@ DST spring-forward gap (detected by round-tripping: parse in Pacific/Auckland, f
 compare). Local times that occur twice (autumn fall-back) resolve to the earlier instant
 (NZDT, +13:00).
 
-Plausibility checks (also `bad_date`; the message says which limit was hit):
+Plausibility:
 
-* every timestamp must lie between `1970-01-01T00:00:00Z` and `2100-01-01T00:00:00Z`
-  (catches `0001-01-01` and `9999-12-31` placeholders and two-digit-year accidents);
-* `source_updated_at` must be at most `MAX_FUTURE_SKEW` (default 24 hours) after the time of the
-  import (message: `... is more than 24 hours in the future (latest accepted: <UTC time>)`, with
-  the configured duration).
+* Every timestamp must lie between `1970-01-01T00:00:00Z` and `2100-01-01T00:00:00Z`, or the row
+  is `bad_date` (catches `0001-01-01` and `9999-12-31` placeholders and two-digit-year accidents).
+* A `source_updated_at` more than `MAX_FUTURE_SKEW` (default 24 hours) after the time of the
+  import is a **warning, not a rejection**: the row is classified exactly as without the check, so
+  the `{"rows":[...]}` output never depends on the date it runs. The row's message says
+  `source_updated_at "<value>" is more than 24 hours in the future (latest expected: <UTC>); later
+  corrections with earlier timestamps would be skipped as stale_source` (with the configured
+  duration), and such rows are counted as `future_timestamp_rows`.
 
 All conversion to UTC happens in PHP (one tz database). Values are stored as `timestamptz` with
 microsecond precision, and the DB session runs with `TimeZone=UTC`.
@@ -198,8 +204,11 @@ address) names a different key and does not protect it; the preview lists such r
 rows are never deleted.
 
 Safety rule: if no row of the file reaches rule 4 (create, update, unchanged, or stale against the
-database), apply refuses to run (exit code 3 / HTTP 422 `no_valid_rows`). Invalid rows and rows
-in a role conflict do not count.
+database), apply refuses to run (exit code 3 / HTTP 422 `no_valid_rows`, message `Cannot apply
+"<file>": ...`). Invalid rows and rows in a role conflict do not count. The preview already says
+so, from the same check: `apply_refusal` in the API and MCP previews, a line in the CLI dry-run
+text report, and a disabled Apply button in the UI; removals are then listed as enrolments not in
+the file, which will not be removed.
 
 Removals are not data rows and are not part of `{"rows":[...]}`. They are reported in the text
 format, the API preview (`removals` list + count) and the UI.
@@ -266,12 +275,15 @@ bounded `IN (...)`/`VALUES` batch.
 
 ### 6.1 Preview tokens
 
-`token = base64url(json{sha256, revision, exp}) . "." . base64url(HMAC-SHA256(APP_SECRET, payload))`
+`token = base64url(json{sha256, revision, exp, aud}) . "." . base64url(HMAC-SHA256(APP_SECRET, payload))`
 
 * `sha256`: hash of the file bytes. Apply recomputes it and refuses a different file.
 * `revision`: `sync_state.revision` at preview time (0 when the schema does not exist). If it has
   changed, the database moved on: apply is refused and the file must be previewed again.
 * `exp`: expiry (default 30 minutes).
+* `aud`: the interface that issued it (`api` or `mcp`). A token from the HTTP preview is refused by
+  MCP `apply_import` and the other way round (`invalid_token`), as the brief asks for tokens
+  "that preview_import issued".
 
 The HTTP API's apply and MCP `apply_import` require a token. The CLI `import` without
 `--dry-run` previews inside the lock and applies in one step.
@@ -301,12 +313,14 @@ php bin/sync import --file <csv> [--dry-run] [--format=json|text] [--rejects=<pa
 php bin/sync create-schema
 ```
 
-* `--format` defaults to `text`; `--format json` and `--format=json` both work.
+* `--format` defaults to `text`; `--format json` and `--format=json` both work, in any case.
 * JSON is exactly `{"rows":[{"line":1,"action":"create","reason":"ok"}, ...]}`: compact, keys in
   that order, rows in file order, one trailing newline, streamed. Without `--dry-run` the same
   shape reports what was applied.
-* Text: a summary (counts per action and reason, removals), then one line per row that is not
-  `create`/`unchanged` with its line, physical line, action, reason and message, then removals.
+* Text: a summary (counts per action and reason, removals, warnings for Windows-1252 rows and
+  future timestamps, and whether apply would be refused), then one line for every row that is not
+  `create`/`unchanged` or that carries a warning, with its line, physical line, action, reason and
+  message (and changes for updates), then removals.
 * `--rejects=<path>` also writes the rejects CSV (8.1); it may not be the input file (exit 2).
   It is opened before the import starts, so an unwritable path fails before anything is applied,
   and written only after the import succeeds; if the import fails, a file this command created
@@ -367,9 +381,16 @@ Errors are always `{"error":{"code":"...","message":"..."}}`:
 | 413 | `file_too_large` | upload exceeds the configured limit |
 | 422 | `invalid_file` | missing/empty/unreadable file, malformed CSV, missing required column |
 | 422 | `no_valid_rows` | apply refused: no row of the file can be applied (4.2) |
-| 422 | `invalid_token` | token missing, malformed or signature invalid |
+| 422 | `invalid_token` | token missing, malformed, signature invalid, or issued by another interface |
 | 500 | `internal_error` | anything unexpected (details go to the server log, not the response) |
 | 503 | `database_unavailable` | the database cannot be reached |
+
+A PHP fatal error (for example the memory limit) also returns 500 `internal_error` if the response
+has not started; PHP's error text goes only to the server log, and `display_errors` is off for
+HTTP. Upload-and-preview and apply run without PHP's execution time limit, like the CLI, because a
+200k-row file takes minutes; other endpoints keep the configured limit. File error messages name
+the uploaded file, never a server path. The web client reports a response body that is not JSON as
+an error with code `invalid_response`.
 
 ```ts
 type Action = 'create' | 'update' | 'unchanged' | 'skip' | 'conflict';
@@ -381,6 +402,8 @@ interface ImportPreview {
   counts: { actions: Record<Action, number>; reasons: Record<Reason, number> };
   removals: number;
   windows1252_rows: number;      // rows that were not valid UTF-8 and were read as Windows-1252
+  future_timestamp_rows: number; // rows warned about a future source_updated_at (3.1)
+  apply_refusal: { code: 'no_valid_rows'; message: string } | null;  // apply would be refused (4.2)
   token: string; token_expires_at: string;
   status: 'previewed' | 'applied'; result: ApplyResult | null;
 }
@@ -408,10 +431,11 @@ unauthenticated and meant for local/trusted use (see DECISIONS.md).
 `notifications/initialized`, `tools/list`, `tools/call`, `ping`. Two tools:
 
 * `preview_import {file_path}` -> counts per action and reason, removal count and the first 20
-  removals, `windows1252_rows`, up to 50 rows that need attention (skip, conflict, update) with
-  messages and changes, and a token.
+  removals, `windows1252_rows`, `future_timestamp_rows`, `apply_refusal`, up to 50 rows that need
+  attention (skip, conflict, update) with messages and changes, and a token.
 * `apply_import {file_path, token}` -> refused unless the token was issued by `preview_import`
-  for a file with the same sha256, has not expired, and the database has not changed since.
+  (not by the HTTP API) for a file with the same sha256, has not expired, and the database has not
+  changed since.
   Returns `ApplyResult`.
 
 `file_path` is resolved to its real path and must lie inside `MCP_FILE_ROOT` (default: the

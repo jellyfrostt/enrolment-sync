@@ -26,7 +26,8 @@ tool does, so it is guarded:
   don't count, while `unchanged` and stale rows do. So a broken export, or one where every row
   conflicts, can't wipe the database, but re-importing an unchanged file still works.
 - Removals appear in the text report, API preview and UI before anything is written, but not in
-  the CLI JSON, whose shape the brief fixes.
+  the CLI JSON, whose shape the brief fixes. When apply would be refused, every preview says so
+  up front, rather than letting the user find out after confirming.
 
 *Inconsistency noted:* "files come from several exporting systems" suggests partial files (one
 system per file), which would need a per-system scope: a `source` column, say, or pruning only
@@ -161,12 +162,16 @@ All conversion happens in PHP, so one time-zone database is used. Timestamps are
 
 ### 3.7 Implausible timestamps
 The brief only requires valid ISO-8601, but a valid date can still be clearly wrong, and under
-the staleness rule some wrong dates do lasting damage. Two limits, both `bad_date`:
-- Timestamps outside 1970-2100. Exports use `0001-01-01` / `9999-12-31` for "unknown", and
-  two-digit years become year 0026; storing those would be silently wrong.
-- `source_updated_at` more than 24 hours ahead (configurable `MAX_FUTURE_SKEW`). Once stored,
-  every later genuine correction of that enrolment would be older and skipped as `stale_source`
-  forever. The 24 hours allow for clock skew between systems.
+the staleness rule some wrong dates do lasting damage. Two checks:
+- Timestamps outside 1970-2100 are `bad_date`. Exports use `0001-01-01` / `9999-12-31` for
+  "unknown", and two-digit years become year 0026; storing those would be silently wrong.
+- A `source_updated_at` more than 24 hours ahead (configurable `MAX_FUTURE_SKEW`) gets a
+  **warning, not a rejection**. Once stored, every later genuine correction of that enrolment
+  would be older and skipped as `stale_source` forever, so a human should see it. But rejecting
+  it would make the result depend on the day the import runs: the same file would give `bad_date`
+  today and `create` next year, and the dry-run JSON is meant to be compared exactly. So the row is
+  classified as usual and the warning appears in its message, the text report, the API, MCP and
+  the UI. The 24 hours allow for clock skew between systems.
 
 Future `starts_at` and `ends_at` are normal and allowed.
 
@@ -226,7 +231,9 @@ fail the same way, and one clear message is more useful.
   garble every correct name. The preview reports how many rows were read as Windows-1252, for a
   human to check.
 - A file that starts with a BOM but is invalid in that encoding is refused as a whole, naming the
-  line, rather than guessed at.
+  line, rather than guessed at. A file whose first characters alternate with NUL bytes is UTF-16
+  saved without a BOM; it is refused with a message that says exactly that, instead of a
+  confusing "missing columns" error.
 - An invalid UTF-16 sequence or a failed read is a file error, never an early end of file. Apply
   removes enrolments missing from the file, so a short read would delete real data.
 - Delimiters `,` `;` tab and `|` are sniffed from the header; Excel's `sep=` line is honoured.
@@ -236,8 +243,10 @@ fail the same way, and one clear message is more useful.
 ### 5.4 Malformed CSV
 - An unterminated quote, or a record over 1 MiB, is a file-level error naming the line. The size
   limit stops a runaway quoted field before it eats memory.
-- A row with too few fields, or with extra non-empty fields, is rejected (`missing_field`),
-  because column alignment can no longer be trusted. Empty extra fields are ignored.
+- A row with extra non-empty fields is rejected (`missing_field`), because column alignment can no
+  longer be trusted. Empty extra fields are ignored.
+- A row with too few fields is rejected only if a required column is missing. Some exporters drop
+  trailing empty fields, so a row that only lacks the sample's optional `notes` column is valid.
 
 ## 6. Dry run, apply, concurrency, idempotency
 
@@ -277,8 +286,11 @@ some serial order of the imports.
 
 ### 6.5 Preview, then apply
 The UI and the MCP server apply only with a preview token. It is HMAC-signed, bound to the file's
-SHA-256 (not its name or path), carries the data revision at preview time, and expires. If the
-file differs or the database has changed since, apply is refused and you preview again. Other
+SHA-256 (not its name or path), carries the data revision at preview time, and expires. It also
+names the interface that issued it: the brief says `apply_import` takes a token "that
+preview_import issued", so a token from the HTTP preview is refused there, and the other way
+round. If the file differs or the database has changed since, apply is refused and you preview
+again. Other
 imports can run in between, so that is what "make it obvious what will change before anything is
 written" needs.
 
