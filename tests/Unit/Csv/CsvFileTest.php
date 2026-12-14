@@ -191,7 +191,6 @@ final class CsvFileTest extends TestCase
         CsvFile::open($this->temporaryFile(
             "email,first_name,last_name,course_code,starts_at,ends_at,source_updated_at\n",
         ));
-
     }
 
     public function testTwoColumnsWithTheSameMeaningAreAFileError(): void
