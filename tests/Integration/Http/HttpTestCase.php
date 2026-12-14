@@ -135,6 +135,15 @@ abstract class HttpTestCase extends IntegrationTestCase
         self::assertNotSame('', $body['error']['message']);
     }
 
+    protected static function errorMessage(Response $response): string
+    {
+        $error = self::json($response)['error'] ?? null;
+        self::assertIsArray($error);
+        self::assertIsString($error['message'] ?? null);
+
+        return $error['message'];
+    }
+
     protected function logged(): string
     {
         rewind($this->log);
