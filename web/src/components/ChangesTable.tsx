@@ -2,7 +2,7 @@ import type { Action, Change } from '../api/types.ts';
 import { Timestamp } from './Timestamp.tsx';
 
 /** Fields whose values are UTC timestamps; they are shown in Auckland time. */
-const TIMESTAMP_FIELDS = new Set(['starts_at', 'ends_at', 'source_updated_at']);
+const TIMESTAMP_FIELDS = new Set(['starts_at', 'ends_at', 'source_updated_at', 'person_source_updated_at']);
 
 const FIELD_LABELS: Record<string, string> = {
   email: 'Email',
@@ -14,6 +14,8 @@ const FIELD_LABELS: Record<string, string> = {
   ends_at: 'Ends',
   status: 'Status',
   source_updated_at: 'Source updated',
+  // The person's own watermark: it moves when this row's names are written (ARCHITECTURE §4).
+  person_source_updated_at: 'Source updated (names)',
 };
 
 interface Props {
