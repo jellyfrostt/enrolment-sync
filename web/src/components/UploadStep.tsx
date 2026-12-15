@@ -66,6 +66,11 @@ export function UploadStep({ onPreviewed }: Props) {
         }}
         onDrop={handleDrop}
       >
+        <svg className="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3" />
+        </svg>
         <label htmlFor="csv-file">Choose a CSV file</label>
         <input
           id="csv-file"

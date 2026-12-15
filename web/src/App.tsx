@@ -36,8 +36,11 @@ export function App() {
       <header>
         <h1>Enrolment Sync</h1>
         <ol className="steps" aria-label="Progress">
-          {Object.entries(STEP_NAMES).map(([kind, name]) => (
+          {Object.entries(STEP_NAMES).map(([kind, name], index) => (
             <li key={kind} aria-current={step.kind === kind ? 'step' : undefined}>
+              <span className="step-number" aria-hidden="true">
+                {index + 1}
+              </span>
               {name}
             </li>
           ))}

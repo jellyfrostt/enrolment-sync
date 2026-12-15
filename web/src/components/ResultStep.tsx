@@ -17,7 +17,7 @@ export function ResultStep({ importId, fileName, result, onImportAnother }: Prop
   return (
     <section aria-labelledby="result-heading">
       <StepHeading id="result-heading">Import applied</StepHeading>
-      <p role="status">
+      <p role="status" className="notice success">
         {fileName} was applied at <Timestamp value={result.applied_at} /> (run #{result.run_id},{' '}
         {formatCount(result.total_rows)} data rows).
       </p>
