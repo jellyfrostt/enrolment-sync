@@ -52,8 +52,8 @@ function RowItem({ row }: { row: PreviewRow }) {
           <span className="reason-code">{REASON_TEXT[row.reason].label}</span>
           {row.reason !== 'ok' && <span className="reason-text">{REASON_TEXT[row.reason].explanation}</span>}
         </td>
-        <td>{row.email}</td>
-        <td>{row.course_code}</td>
+        <td className="mono">{row.email}</td>
+        <td className="mono">{row.course_code}</td>
         <td>{row.role}</td>
         <td>{row.message}</td>
         <td>

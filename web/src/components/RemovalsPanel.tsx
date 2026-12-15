@@ -85,8 +85,8 @@ function RemovalsTable({ importId }: { importId: string }) {
               <tbody>
                 {removals.data.rows.map((removal) => (
                   <tr key={`${removal.email}\u0000${removal.course_code}`}>
-                    <td>{removal.email}</td>
-                    <td>{removal.course_code}</td>
+                    <td className="mono">{removal.email}</td>
+                    <td className="mono">{removal.course_code}</td>
                     <td>{removal.role}</td>
                   </tr>
                 ))}

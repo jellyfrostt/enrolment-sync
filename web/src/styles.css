@@ -30,6 +30,11 @@
   --skip-bg: #fef3c7;
   --conflict: #991b1b;
   --conflict-bg: #fee2e2;
+  --create-mark: #16a34a;
+  --update-mark: #2563eb;
+  --unchanged-mark: #94a3b8;
+  --skip-mark: #d97706;
+  --conflict-mark: #dc2626;
 
   --radius-sm: 6px;
   --radius: 10px;
@@ -38,7 +43,9 @@
 
   color: var(--text);
   background: var(--bg);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+
+  font-family: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -493,7 +500,7 @@ button.primary:hover:not(:disabled) {
 .error-code {
   color: var(--muted);
   font-size: 0.85em;
-  font-family: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 /* The apply confirmation: a card set apart by a darker border, not by colour. */
@@ -607,21 +614,16 @@ button.primary:hover:not(:disabled) {
 
 .chip {
   min-height: 2.25rem;
-  border-radius: 999px;
-  padding: 0.25rem 0.5rem 0.25rem 0.8rem;
+  border-radius: var(--radius-sm);
+  padding: 0.25rem 0.7rem;
   font-size: 0.875rem;
   box-shadow: none;
 }
 
 .chip-count {
-  min-width: 1.6rem;
-  padding: 0 0.4rem;
-  border-radius: 999px;
-  background: var(--surface-sunken);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  color: var(--muted);
+  font-family: var(--font-mono);
   font-size: 0.8rem;
-  text-align: center;
 }
 
 .chip[aria-pressed='true'] {
@@ -635,7 +637,7 @@ button.primary:hover:not(:disabled) {
 }
 
 .chip[aria-pressed='true'] .chip-count {
-  background: rgb(255 255 255 / 18%);
+  color: rgb(255 255 255 / 75%);
 }
 
 .search {
@@ -797,48 +799,49 @@ tbody tr:last-child > td {
 }
 
 /* Action badges */
+/* Action labels: plain text led by a small square in the action's colour. No pill, no tint. */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  border-radius: 999px;
-  padding: 0.05rem 0.55rem;
-  font-size: 0.8rem;
-  font-weight: 600;
+  gap: 0.45rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
   white-space: nowrap;
 }
 
 .badge::before {
   content: '';
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 999px;
-  background: currentcolor;
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 2px;
+  background: var(--mark);
 }
 
 .badge-create {
-  color: var(--create);
-  background: var(--create-bg);
+  --mark: var(--create-mark);
 }
 
 .badge-update {
-  color: var(--update);
-  background: var(--update-bg);
+  --mark: var(--update-mark);
 }
 
 .badge-unchanged {
-  color: var(--unchanged);
-  background: var(--unchanged-bg);
+  --mark: var(--unchanged-mark);
 }
 
 .badge-skip {
-  color: var(--skip);
-  background: var(--skip-bg);
+  --mark: var(--skip-mark);
 }
 
 .badge-conflict {
-  color: var(--conflict);
-  background: var(--conflict-bg);
+  --mark: var(--conflict-mark);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
 }
 
 .visually-hidden {
