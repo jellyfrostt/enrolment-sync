@@ -77,7 +77,10 @@ that apply deletes whatever is missing.
   the correction is here.
 - A tester's bug report ("an update hides its change") did not reproduce as described.
   Investigating it turned up a related real gap, now fixed: the person's watermark was written but
-  not listed.
+  not listed. The UI was not updated to match. Until a browser walkthrough on the last day it
+  showed that row as the raw field name with a UTC time; it now has a label and Auckland time. The
+  same walkthrough found that Vite in compose never reloaded edits made on a Windows host, because
+  the bind mount sends no file events; it now polls.
 - Two PHP behaviours were assumed at first: PHP resolves the repeated hour at the end of daylight
   saving to the *later* instant (our rule is the earlier one), and `iconv`'s Windows-1252 filter
   silently drops byte `0x81`. Probing PHP directly caught both before any code relied on them.
