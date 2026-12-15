@@ -30,6 +30,9 @@ services:
       DB_NAME: ${DB_NAME:-sync}
       APP_SECRET: ${APP_SECRET:-dev-only-secret-change-me}
       STORAGE_DIR: /app/var
+      # Unzipping into the bind-mounted vendor/ can pass Composer's default 300-second process
+      # timeout on Docker Desktop for Windows and macOS, which would stop the first start.
+      COMPOSER_PROCESS_TIMEOUT: 0
       # The built-in server forks this many workers, so a long import does not block other requests.
       PHP_CLI_SERVER_WORKERS: 4
     ports:
