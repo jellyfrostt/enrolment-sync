@@ -16,6 +16,33 @@ run several sub-agents in parallel, each with a narrow written brief.
 Where the brief is ambiguous, the rule in `DECISIONS.md` is a choice I made and can defend. AI made
 sure no ambiguity was missed and every rule was tested.
 
+## Keeping a human in the loop
+
+AI did most of the typing. These checkpoints stayed with me, and work did not move past one
+without me:
+
+| checkpoint | what I did | why it stays human |
+|---|---|---|
+| Rules | Decided each ambiguity in the brief and wrote the contract (`docs/ARCHITECTURE.md`) before any implementation started | Whether to delete, reject or warn is a product decision. An agent picks something plausible and moves on |
+| Briefs | Gave each agent a narrow brief: the goal, the contract, what it must not touch, and how to prove the result | A tight brief is the cheapest control over what comes back |
+| Stop and ask | Agents had to ask instead of choose when something fell outside the contract. Two examples: timestamps in the future (I chose to warn, not reject) and instructions hidden in the brief (I chose to note them in `DECISIONS.md` 7.4, not follow them) | Those answers change behaviour that a reviewer will judge |
+| Merge | Nothing was merged on an agent's word that tests passed. The full suite, PHPStan and PHPCS were re-run on my stack after every merge | "All tests pass" from an agent is a claim until it is re-run |
+| Hands-on | I ran the sample through the CLI and checked the output against the brief, used the UI in a real browser, and drove the MCP server from a real MCP client | Tests check what their author thought of. These runs found the problems in case 4 below that the tests missed |
+| Outward actions | Publishing the repository and anything outside my machine needed my explicit go-ahead | These cannot be undone |
+
+## Evaluation rubric
+
+Every piece of AI output, whether code, test or document, was judged on the same five questions.
+A "no" on any of them sent it back.
+
+| # | question | how it was checked | an output it rejected |
+|---|---|---|---|
+| 1 | Does it do what the brief and `ARCHITECTURE.md` say? | A test named after the rule, and the sample's CLI output compared by hand with the brief's example | The first concurrency test, which passed with the lock removed (case 4 below) |
+| 2 | Is it proven, not just claimed? | A fix needs a test that failed before it. Results re-run by me, not taken from the agent's report | The 200,000-row test that measured an easy file shape (case 2 below) |
+| 3 | Can it lose or overwrite data that the preview did not show? | Asked of every change to reading, planning or apply, and attacked by the black-box tester | The UTF-16 reader that deleted 547 enrolments (case 3 below) |
+| 4 | Does it work the way a user meets it? | A clean clone with `docker compose up`, a real browser and a real MCP client, not only unit tests | The slow first start and the raw field name in the UI (case 4 below) |
+| 5 | Can I explain it without the agent's notes? | If not, it was simplified or removed | The extra `ANALYZE` that changed nothing (case 4 below) |
+
 ## Where AI was wrong, and how it was noticed
 
 ### 1. The first design could not work for the dry run
@@ -65,7 +92,9 @@ that apply deletes whatever is missing.
   `composer install` outlasted the API's healthcheck. Over HTTP, a 200,000-row preview hit PHP's
   30-second limit. Neither was visible locally, because my stack already had `vendor/` and the
   memory tests only exercised the CLI. A final requirements audit that started from a clean clone
-  found both.
+  found both. A last clean-clone run on the deadline day, made while another test was loading the
+  disk, found a third: unzipping one package into the bind-mounted `vendor/` passed Composer's
+  300-second process timeout and stopped the API. That timeout is now off in compose.
 - An agent added an extra `ANALYZE` between write phases on a theory about cached foreign-key
   plans. It made no measurable difference (51.7 s vs 52.8 s) and was removed.
 - While writing the failing test for "`--rejects` may overwrite the input file", an agent pointed
