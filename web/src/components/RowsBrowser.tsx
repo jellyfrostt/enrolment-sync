@@ -40,7 +40,7 @@ export function RowsBrowser({ preview }: { preview: ImportPreview }) {
 
   return (
     <section aria-labelledby="rows-heading" className="panel">
-      <h3 id="rows-heading">Rows in the file</h3>
+      <h3 id="rows-heading" tabIndex={-1}>Rows in the file</h3>
       <FilterChips
         counts={preview.counts}
         action={filters.action}

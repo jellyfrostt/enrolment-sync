@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
 import { fakeApi as fullFakeApi, makePreview, sampleRows, type FakeApiOptions } from './test/fakeApi.ts';
@@ -170,5 +170,55 @@ describe('apply', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The file has no valid rows.');
     expect(screen.getByText(/No row in this file is valid/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Re-run preview' })).not.toBeInTheDocument();
+  });
+});
+
+describe('navigation', () => {
+  test('the browser Back button returns from the preview to the upload step', async () => {
+    fakeApi();
+    await uploadFile();
+    expect(await screen.findByRole('heading', { name: 'Preview of enrolments.csv' })).toBeInTheDocument();
+    expect(window.history.state).toEqual({ step: 'preview' });
+
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    });
+    expect(screen.getByLabelText('Choose a CSV file')).toBeInTheDocument();
+  });
+
+  test('"Back to upload" and the Upload step both leave the preview', async () => {
+    fakeApi();
+    const user = await uploadFile();
+
+    await user.click(await screen.findByRole('button', { name: 'Back to upload' }));
+    expect(screen.getByLabelText('Choose a CSV file')).toBeInTheDocument();
+    expect(window.history.state).toBeNull();
+
+    await user.upload(screen.getByLabelText('Choose a CSV file'), csv());
+    const progress = await screen.findByRole('list', { name: 'Progress' });
+    await user.click(within(progress).getByRole('button', { name: 'Upload' }));
+    expect(screen.getByLabelText('Choose a CSV file')).toBeInTheDocument();
+  });
+
+  test('section links jump to a section without changing the URL', async () => {
+    fakeApi();
+    const user = await uploadFile();
+    const nav = await screen.findByRole('navigation', { name: 'Preview sections' });
+
+    await user.click(within(nav).getByRole('link', { name: 'Apply' }));
+    expect(screen.getByRole('heading', { name: 'Apply' })).toHaveFocus();
+    expect(window.location.hash).toBe('');
+  });
+
+  test('after an apply, Back leads to the upload step, not to the applied preview', async () => {
+    fakeApi();
+    const user = await uploadFile();
+    await user.click(await screen.findByRole('button', { name: 'Apply import…' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, apply import' }));
+    await screen.findByRole('heading', { name: 'Import applied' });
+
+    expect(window.history.state).toEqual({ step: 'result' });
+    const progress = screen.getByRole('list', { name: 'Progress' });
+    expect(within(progress).queryByRole('button')).not.toBeInTheDocument();
   });
 });

@@ -261,6 +261,67 @@ button.primary:hover:not(:disabled) {
   margin-bottom: 0.25rem;
 }
 
+/* Preview: a bar that stays in view while the rows scroll, with the way back and jumps to each section. */
+.section-nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1rem -0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: rgb(248 250 252 / 92%);
+  backdrop-filter: blur(4px);
+  border-bottom: 1px solid var(--border);
+}
+
+.section-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0 0 0 auto;
+  padding: 0;
+}
+
+.section-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-soft);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background var(--ease), color var(--ease);
+}
+
+.section-nav a:hover {
+  background: var(--surface-sunken);
+  color: var(--accent);
+}
+
+/* Section headings are jump targets: keep them clear of the sticky bar, without a focus box. */
+.panel h3[tabindex='-1'] {
+  scroll-margin-top: 4.5rem;
+}
+
+.panel h3[tabindex='-1']:focus {
+  outline: none;
+}
+
+/* In the progress steps, a step you can go back to. */
+.steps .link-button {
+  min-height: 0;
+  color: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Cards */
 .panel > :last-child {
   margin-bottom: 0;
@@ -722,6 +783,12 @@ tbody tr:last-child > td {
 
   .chip-group-label {
     flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
   }
 }
 

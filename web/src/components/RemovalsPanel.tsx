@@ -19,7 +19,7 @@ export function RemovalsPanel({ importId, count, applyRefused }: Props) {
   const heading = applyRefused ? 'Enrolments not in this file' : 'Enrolments that will be removed';
   return (
     <section aria-labelledby="removals-heading" className="panel">
-      <h3 id="removals-heading">
+      <h3 id="removals-heading" tabIndex={-1}>
         {heading} ({formatCount(count)})
       </h3>
       {count === 0 ? (

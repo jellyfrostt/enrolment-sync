@@ -1,3 +1,4 @@
+import type { MouseEvent, ReactNode } from 'react';
 import type { ApplyResult, ImportPreview } from '../api/types.ts';
 import { describePlan, formatCount, rejectedCount } from '../domain/summary.ts';
 import { ApplyPanel } from './ApplyPanel.tsx';
@@ -50,16 +51,49 @@ export function PreviewStep({ file, preview, onApplied, onPreviewed, onStartOver
           skipped as stale. Their messages in the rows below say which rows they are.
         </p>
       )}
+      <nav className="section-nav" aria-label="Preview sections">
+        <button type="button" onClick={onStartOver}>
+          <span aria-hidden="true">← </span>Back to upload
+        </button>
+        <ul>
+          <li>
+            <SectionLink target="rows-heading">Rows ({formatCount(preview.total_rows)})</SectionLink>
+          </li>
+          <li>
+            <SectionLink target="removals-heading">Removals ({formatCount(preview.removals)})</SectionLink>
+          </li>
+          <li>
+            <SectionLink target="apply-heading">Apply</SectionLink>
+          </li>
+        </ul>
+      </nav>
       <div className="actions">
         <RejectsLink importId={preview.id} count={rejectedCount(preview.counts.actions)} />
-        <button type="button" onClick={onStartOver}>
-          Choose a different file
-        </button>
       </div>
 
       <RowsBrowser preview={preview} />
       <RemovalsPanel importId={preview.id} count={preview.removals} applyRefused={preview.apply_refusal !== null} />
       <ApplyPanel file={file} preview={preview} onApplied={onApplied} onPreviewed={onPreviewed} />
     </section>
+  );
+}
+
+/**
+ * Jumps to a section of this page. It scrolls and focuses the section's heading instead of
+ * changing the URL hash, so the browser's Back button still means "back to upload".
+ */
+function SectionLink({ target, children }: { target: string; children: ReactNode }) {
+  function jump(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    const heading = document.getElementById(target);
+    if (!heading) return;
+    // Smooth or instant follows the stylesheet's scroll-behavior, which respects reduced motion.
+    heading.scrollIntoView({ block: 'start' });
+    heading.focus({ preventScroll: true });
+  }
+  return (
+    <a href={`#${target}`} onClick={jump}>
+      {children}
+    </a>
   );
 }

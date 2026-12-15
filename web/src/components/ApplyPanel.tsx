@@ -54,7 +54,7 @@ export function ApplyPanel({ file, preview, onApplied, onPreviewed }: Props) {
     // The server would answer 422 no_valid_rows; say so now instead of after a confirmation.
     return (
       <section aria-labelledby="apply-heading" className="panel apply">
-        <h3 id="apply-heading">Apply</h3>
+        <h3 id="apply-heading" tabIndex={-1}>Apply</h3>
         <button type="button" className="primary" disabled aria-describedby="apply-refused">
           Apply import…
         </button>
@@ -67,7 +67,7 @@ export function ApplyPanel({ file, preview, onApplied, onPreviewed }: Props) {
 
   return (
     <section aria-labelledby="apply-heading" className="panel apply">
-      <h3 id="apply-heading">Apply</h3>
+      <h3 id="apply-heading" tabIndex={-1}>Apply</h3>
       {!confirming ? (
         <button
           type="button"
