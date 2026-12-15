@@ -4,6 +4,7 @@ import type { ImportPreview } from '../api/types.ts';
 import { toError } from '../hooks/useApiResource.ts';
 import { ErrorMessage } from './ErrorMessage.tsx';
 import { StepHeading } from './StepHeading.tsx';
+import { Spinner } from './Spinner.tsx';
 
 interface Props {
   onPreviewed: (file: File, preview: ImportPreview) => void;
@@ -59,7 +60,7 @@ export function UploadStep({ onPreviewed }: Props) {
       </p>
 
       <div
-        className={`dropzone${dragging ? ' dropzone-active' : ''}`}
+        className={`dropzone${dragging ? ' dropzone-active' : ''}${busyFile ? ' dropzone-busy' : ''}`}
         onDragOver={handleDragOver}
         onDragLeave={() => {
           setDragging(false);
@@ -85,7 +86,10 @@ export function UploadStep({ onPreviewed }: Props) {
       {/* The live region stays mounted so screen readers announce text put into it. */}
       <div role="status" aria-live="polite">
         {busyFile && (
-          <p className="busy">Checking {busyFile.name}… Large files can take a minute.</p>
+          <p className="busy">
+            <Spinner />
+            Checking {busyFile.name}… Large files can take a minute.
+          </p>
         )}
       </div>
       {error && <ErrorMessage error={error} prefix="Could not preview this file:" />}

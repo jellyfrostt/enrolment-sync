@@ -7,6 +7,7 @@ import { FilterChips } from './FilterChips.tsx';
 import { Pagination } from './Pagination.tsx';
 import { RowsTable } from './RowsTable.tsx';
 import { SearchForm } from './SearchForm.tsx';
+import { Spinner } from './Spinner.tsx';
 
 export const ROWS_PAGE_SIZE = 50;
 
@@ -72,7 +73,12 @@ export function RowsBrowser({ preview }: { preview: ImportPreview }) {
       </div>
 
       <div role="status" aria-live="polite" className="busy">
-        {rows.loading ? 'Loading rows…' : ''}
+        {rows.loading && (
+          <>
+            <Spinner />
+            Loading rows…
+          </>
+        )}
       </div>
       {rows.error && <ErrorMessage error={rows.error} prefix="Could not load rows:" />}
       {rows.data && (

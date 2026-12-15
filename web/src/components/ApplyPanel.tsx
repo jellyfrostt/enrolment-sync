@@ -4,6 +4,7 @@ import type { ApplyResult, ImportPreview } from '../api/types.ts';
 import { changesNothing, describePlan, pluralize, rejectedCount } from '../domain/summary.ts';
 import { toError } from '../hooks/useApiResource.ts';
 import { ErrorMessage } from './ErrorMessage.tsx';
+import { Spinner } from './Spinner.tsx';
 
 interface Props {
   file: File;
@@ -94,8 +95,18 @@ export function ApplyPanel({ file, preview, onApplied, onPreviewed }: Props) {
       )}
 
       <div role="status" aria-live="polite" className="busy">
-        {busy === 'applying' && 'Applying the import…'}
-        {busy === 'repreviewing' && `Previewing ${file.name} again…`}
+        {busy === 'applying' && (
+          <>
+            <Spinner />
+            Applying the import…
+          </>
+        )}
+        {busy === 'repreviewing' && (
+          <>
+            <Spinner />
+            Previewing {file.name} again…
+          </>
+        )}
       </div>
 
       {error && <ErrorMessage error={error} prefix="The import was not applied:" />}

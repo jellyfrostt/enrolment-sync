@@ -170,6 +170,7 @@ h1::before {
 }
 
 .steps li > .step-number {
+  transition: background var(--ease), color var(--ease), border-color var(--ease);
   display: inline-grid;
   place-items: center;
   width: 1.5rem;
@@ -365,8 +366,58 @@ button.primary:hover:not(:disabled) {
 }
 
 .busy {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   color: var(--muted);
   min-height: 1.5em;
+}
+
+/* Spinner: a ring with one coloured quarter, turning. */
+.spinner {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 999px;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Motion: content eases in when it appears, so a change of step or a new message is noticed. */
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.app > section,
+.confirm {
+  animation: enter 220ms ease-out;
+}
+
+.notice,
+.error,
+.changes-row {
+  animation: fade-in 180ms ease-out;
+}
+
+.dropzone-busy {
+  opacity: 0.6;
+  pointer-events: none;
 }
 
 /* The live region keeps its height (no layout shift), but the text inside adds no extra margin. */
@@ -456,7 +507,8 @@ button.primary:hover:not(:disabled) {
   justify-items: center;
   transition:
     border-color var(--ease),
-    background-color var(--ease);
+    background-color var(--ease),
+    opacity var(--ease);
 }
 
 .dropzone:hover,
@@ -795,5 +847,14 @@ tbody tr:last-child > td {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+
+  *:not(.spinner) {
+    animation: none !important;
+  }
+
+  /* The spinner is the only sign that work is in progress, so it keeps turning, more slowly. */
+  .spinner {
+    animation-duration: 1.6s;
   }
 }

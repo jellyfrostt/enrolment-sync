@@ -4,6 +4,7 @@ import { formatCount } from '../domain/summary.ts';
 import { useApiResource } from '../hooks/useApiResource.ts';
 import { ErrorMessage } from './ErrorMessage.tsx';
 import { Pagination } from './Pagination.tsx';
+import { Spinner } from './Spinner.tsx';
 
 const PAGE_SIZE = 50;
 
@@ -55,7 +56,12 @@ function RemovalsTable({ importId }: { importId: string }) {
   return (
     <>
       <div role="status" aria-live="polite" className="busy">
-        {removals.loading ? 'Loading removals…' : ''}
+        {removals.loading && (
+          <>
+            <Spinner />
+            Loading removals…
+          </>
+        )}
       </div>
       {removals.error && <ErrorMessage error={removals.error} prefix="Could not load removals:" />}
       {removals.data && (
