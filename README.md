@@ -7,14 +7,11 @@ apply.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the rules the code follows (input format,
   validation, classification, concurrency, schema, interfaces).
 - [`DECISIONS.md`](DECISIONS.md): what I chose where the brief was ambiguous, and why.
-- [`AI_USAGE.md`](AI_USAGE.md): where AI tools helped, where they were wrong, how I stayed in the
-  loop, and the rubric I judged their output by.
+- [`AI_USAGE.md`](AI_USAGE.md): how AI was used and checked, and where it was wrong.
 
-I built this with an AI coding agent doing most of the typing. The decisions and the checking
-stayed with me: I decided how to read each ambiguous rule in the brief, nothing was merged until
-the checks had been re-run on my stack, and I tried every interface (CLI, UI, API and MCP)
-myself. An AI change went back if it had no test that failed without it, could lose data the
-preview did not show, or broke when run from a clean clone.
+I built this with an AI coding agent doing most of the typing. Decisions that change behaviour
+were mine, and an AI change was accepted only with a test that fails without it, no way to lose
+data the preview did not show, and a working run from a clean clone.
 
 ## Quick start
 

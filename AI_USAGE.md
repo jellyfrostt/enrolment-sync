@@ -5,43 +5,31 @@ run several sub-agents in parallel, each with a narrow written brief.
 
 ## How the work was split
 
-| stage | what AI did | what I did / how it was checked |
+| stage | what AI did | how it was checked |
 |---|---|---|
-| Reading the brief | Listed every ambiguity and requirement in the brief and sample file | I decided each one (reasons in `DECISIONS.md`) |
-| Design | An analysis agent reviewed my first design before any code was written | I wrote `docs/ARCHITECTURE.md`, the contract every later agent had to follow |
-| Implementation | Separate agents built the core, web UI, HTTP API and MCP server against that contract, each with its own test database | Agents worked test-first. After every merge I re-ran the full suite, PHPStan and PHPCS, and checked the sample output by hand |
+| Reading the brief | Listed every ambiguity and requirement in the brief and sample file, and proposed a rule for each | I made the calls that change behaviour (reasons in `DECISIONS.md`) |
+| Design | An analysis agent reviewed the first design before any code was written | The agreed design became `docs/ARCHITECTURE.md`, the contract every later agent had to follow |
+| Implementation | Separate agents built the core, web UI, HTTP API and MCP server against that contract, each with its own test database | Agents worked test-first. After every merge the full suite, PHPStan and PHPCS were re-run rather than taken on the agent's word |
 | Review | Two independent agents attacked the finished core: one read the code (white-box), one only ran the CLI and API with hostile files (black-box) | Neither saw the authors' reasoning. Every finding needed a reproduction |
-| Fixes | Two fix agents; each fix has a test that failed before it, as `docs/CONVENTIONS.md` asks | I re-verified the results and updated the docs to match the final code |
+| Fixes | Two fix agents; each fix has a test that failed before it, as `docs/CONVENTIONS.md` asks | Results re-verified and the docs updated to match the final code |
 
-Where the brief is ambiguous, the rule in `DECISIONS.md` is a choice I made and can defend. AI made
-sure no ambiguity was missed and every rule was tested.
+## Human in the loop
 
-## Keeping a human in the loop
+- **Decisions are mine.** Agents had to ask rather than choose when something fell outside the
+  contract. Two examples: timestamps in the future get a warning, not a rejection, and the
+  instructions hidden in the brief are noted in `DECISIONS.md` 7.4, not followed.
+- **Nothing on trust.** "All tests pass" from an agent counted only after the checks were re-run.
+- **Nothing leaves my machine without me.** Publishing the repository needed my go-ahead.
 
-AI did most of the typing. These checkpoints stayed with me, and work did not move past one
-without me:
+## How AI output was judged
 
-| checkpoint | what I did | why it stays human |
-|---|---|---|
-| Rules | Decided each ambiguity in the brief and wrote the contract (`docs/ARCHITECTURE.md`) before any implementation started | Whether to delete, reject or warn is a product decision. An agent picks something plausible and moves on |
-| Briefs | Gave each agent a narrow brief: the goal, the contract, what it must not touch, and how to prove the result | A tight brief is the cheapest control over what comes back |
-| Stop and ask | Agents had to ask instead of choose when something fell outside the contract. Two examples: timestamps in the future (I chose to warn, not reject) and instructions hidden in the brief (I chose to note them in `DECISIONS.md` 7.4, not follow them) | Those answers change behaviour that a reviewer will judge |
-| Merge | Nothing was merged on an agent's word that tests passed. The full suite, PHPStan and PHPCS were re-run on my stack after every merge | "All tests pass" from an agent is a claim until it is re-run |
-| Hands-on | I ran the sample through the CLI and checked the output against the brief, used the UI in a real browser, and drove the MCP server from a real MCP client | Tests check what their author thought of. These runs found the problems in case 4 below that the tests missed |
-| Outward actions | Publishing the repository and anything outside my machine needed my explicit go-ahead | These cannot be undone |
+An AI change was accepted only if all three held:
 
-## Evaluation rubric
+1. A test fails without it.
+2. It cannot lose or overwrite data that the preview did not show.
+3. It works the way a user meets it: from a clean clone, in the browser, from an MCP client.
 
-Every piece of AI output, whether code, test or document, was judged on the same five questions.
-A "no" on any of them sent it back.
-
-| # | question | how it was checked | an output it rejected |
-|---|---|---|---|
-| 1 | Does it do what the brief and `ARCHITECTURE.md` say? | A test named after the rule, and the sample's CLI output compared by hand with the brief's example | The first concurrency test, which passed with the lock removed (case 4 below) |
-| 2 | Is it proven, not just claimed? | A fix needs a test that failed before it. Results re-run by me, not taken from the agent's report | The 200,000-row test that measured an easy file shape (case 2 below) |
-| 3 | Can it lose or overwrite data that the preview did not show? | Asked of every change to reading, planning or apply, and attacked by the black-box tester | The UTF-16 reader that deleted 547 enrolments (case 3 below) |
-| 4 | Does it work the way a user meets it? | A clean clone with `docker compose up`, a real browser and a real MCP client, not only unit tests | The slow first start and the raw field name in the UI (case 4 below) |
-| 5 | Can I explain it without the agent's notes? | If not, it was simplified or removed | The extra `ANALYZE` that changed nothing (case 4 below) |
+Most of the cases below are AI output that failed one of these first.
 
 ## Where AI was wrong, and how it was noticed
 
