@@ -290,9 +290,14 @@ SHA-256 (not its name or path), carries the data revision at preview time, and e
 names the interface that issued it: the brief says `apply_import` takes a token "that
 preview_import issued", so a token from the HTTP preview is refused there, and the other way
 round. If the file differs or the database has changed since, apply is refused and you preview
-again. Other
-imports can run in between, so that is what "make it obvious what will change before anything is
-written" needs.
+again. Other imports can run in between, so that is what "make it obvious what will change before
+anything is written" needs.
+
+A token is not single-use. It stays valid while the file and the data revision match, and an
+apply that changes nothing does not bump the revision. Applying the same token again after such a
+no-op therefore succeeds, changes no data, and adds one more `import_runs` row. The preview is
+still exactly what happens, so I did not add server-side state to block it. The HTTP API keeps
+the preview on disk and answers a second apply of it with `already_applied`.
 
 The CLI keeps the brief's one-step `import`: without `--dry-run` it previews and applies inside
 the lock.
