@@ -61,6 +61,7 @@ services:
       - web_node_modules:/app/web/node_modules
     environment:
       API_PROXY_TARGET: http://api:8080
+      VITE_WATCH_POLLING: "true"
     ports:
       - "${WEB_PORT:-5173}:5173"
     depends_on:
